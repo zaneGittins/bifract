@@ -1,5 +1,9 @@
 //go:build chancestry
 
+// Needs a single-node ClickHouse on p2pAddr:
+//
+//	go test -tags chancestry ./pkg/storage -run P2PEdgesKeepHistory -v
+
 package storage
 
 import (
@@ -13,11 +17,13 @@ import (
 	"bifract/pkg/parser"
 )
 
+const p2pAddr = "localhost:19011"
+
 // Injection and handle-access edges logged before the rollup began are read from logs, and later
 // ones from the rollup, so pgr keeps both across the upgrade that moved them.
 func TestP2PEdgesKeepHistory(t *testing.T) {
 	ctx := context.Background()
-	root, err := openClickHouseConn(ConnOptions{Addrs: []string{ancestryAddr}, Database: "default", User: "default", Password: "bifract", Pool: ClickHousePoolConfig{MaxOpenConns: 1, MaxIdleConns: 1}})
+	root, err := openClickHouseConn(ConnOptions{Addrs: []string{p2pAddr}, Database: "default", User: "default", Password: "bifract", Pool: ClickHousePoolConfig{MaxOpenConns: 1, MaxIdleConns: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +33,7 @@ func TestP2PEdgesKeepHistory(t *testing.T) {
 		}
 	}
 	root.Close()
-	conn, err := openClickHouseConn(ConnOptions{Addrs: []string{ancestryAddr}, Database: "logs", User: "default", Password: "bifract", Pool: ClickHousePoolConfig{MaxOpenConns: 2, MaxIdleConns: 2}})
+	conn, err := openClickHouseConn(ConnOptions{Addrs: []string{p2pAddr}, Database: "logs", User: "default", Password: "bifract", Pool: ClickHousePoolConfig{MaxOpenConns: 2, MaxIdleConns: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
