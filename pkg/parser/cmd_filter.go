@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 )
 
@@ -30,7 +31,10 @@ func (h *inHandler) predicate(cmd CommandNode, ctx *CommandContext) (predicate, 
 	case ctx.Registry.IsComputed(field):
 		// The expression, not the alias: an alias names the field's final value.
 		fieldRef = ctx.Registry.Resolve(field)
-	case field == "timestamp" || field == normLogColumn || field == "log_id" || field == "normalizer":
+	case field == "_normalizer":
+		fieldRef = ctx.Registry.Column("normalizer").sql
+	case logColumns[field] || slices.Contains(ctx.Opts.SourceColumns, field):
+		// A column by name: the logs table's own, or a subquery source's.
 		fieldRef = ctx.Registry.Column(field).sql
 	default:
 		fieldRef = ctx.Registry.jsonRef(field).sql
@@ -70,6 +74,12 @@ func (h *inHandler) predicate(cmd CommandNode, ctx *CommandContext) (predicate, 
 }
 
 func (h *inHandler) appliesNegate() {}
+
+// logColumns are the logs table columns in() reads by name rather than as a JSON path.
+var logColumns = map[string]bool{
+	"timestamp": true, normLogColumn: true, "log_id": true, "normalizer": true,
+	"fractal_id": true, "ingest_timestamp": true,
+}
 
 // cidrHandler handles cidr(field, "range") - filter by CIDR range
 type cidrHandler struct{ rowFilter }
