@@ -227,8 +227,11 @@ func columnRef(col string) sqlRef {
 }
 
 // Stored is a read of the stored log field name, whatever the registry holds under
-// that name.
+// that name. A subquery source stores its fields as columns, read by name.
 func (r *FieldRegistry) Stored(name string) sqlRef {
+	if r.sourceColumns[name] {
+		return r.Column(name)
+	}
 	r.readPath(name)
 	return r.record(sqlRef{sql: r.fieldRef(name), name: name, form: refExpr, deps: deps{scan: true}, typ: typeText})
 }

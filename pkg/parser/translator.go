@@ -305,7 +305,9 @@ func sourceRegistry(opts QueryOptions) *FieldRegistry {
 	registry := NewFieldRegistry(opts.SourceMode, opts.IcePromoted)
 	registry.normLogIndexHints = opts.NormLogIndexHints && opts.SourceMode != SourceIceberg && opts.SourceSubquery == ""
 	registry.timezone = opts.DisplayTimezone
+	registry.sourceColumns = make(map[string]bool, len(opts.SourceColumns))
 	for _, c := range opts.SourceColumns {
+		registry.sourceColumns[c] = true
 		if slices.Contains(opts.SourceNumericColumns, c) {
 			registry.Register(c, FieldKindAssignment, c, -1)
 			registry.SetResolveExpr(c, c)
