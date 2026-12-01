@@ -1030,3 +1030,51 @@ SELECT 'f1', h, v, 1, groupUniqArrayState(365)(toDate(now(), 'UTC') - n) FROM (
 		t.Fatalf("groups: %+v", g)
 	}
 }
+
+// Preview of a windowed rarity or first_seen model scores only the window's days,
+// for a range ending now and for one in the past.
+func TestCHPreviewWindowedModels(t *testing.T) {
+	d := newCHDB(t)
+	// steady is logged every day, old only 12 days ago and recent yesterday.
+	d.exec(`INSERT INTO logs SELECT 'f1', now64(3, 'UTC') - toIntervalDay(n) - toIntervalSecond(30), now64(3, 'UTC'), concat('{"h":"h1","v":"', v, '"}') FROM (
+    SELECT 'steady' AS v, number AS n FROM numbers(14)
+    UNION ALL SELECT 'old', 12 UNION ALL SELECT 'recent', 1)`)
+	m := &Manager{ch: d.c}
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, tc := range []struct {
+		name string
+		end  time.Time
+		want map[string]uint64 // value -> days seen in the window
+	}{
+		{"now", now, map[string]uint64{"steady": 7, "recent": 1}},
+		{"past", now.Add(-3 * 24 * time.Hour), map[string]uint64{"steady": 7}},
+	} {
+		rng := PreviewRange{Start: tc.end.Add(-30 * 24 * time.Hour), End: tc.end, Label: "30d"}
+
+		rar, err := m.Preview(context.Background(), "f1", ModelTypeRarity,
+			ModelDefinition{PartitionKey: "h", ValueKey: "v", HistoryDays: 7}, rng)
+		if err != nil {
+			t.Fatalf("%s rarity: %v", tc.name, err)
+		}
+		got := map[string]uint64{}
+		for _, r := range rar.Top {
+			got[getString(r, "value_val")] = getUint64(r, "model_count")
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s rarity days %v, want %v", tc.name, got, tc.want)
+		}
+
+		fs, err := m.Preview(context.Background(), "f1", ModelTypeFirstSeen,
+			ModelDefinition{KeyFields: []string{"v"}, HistoryDays: 7}, rng)
+		if err != nil {
+			t.Fatalf("%s first_seen: %v", tc.name, err)
+		}
+		got = map[string]uint64{}
+		for _, r := range fs.Top {
+			got[getString(r, "entity_key")] = getUint64(r, "event_count")
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s first_seen events %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
