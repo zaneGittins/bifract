@@ -48,3 +48,13 @@ test('every line of both queries appears exactly once', () => {
   expect(d.filter(x => x.op !== '+').map(x => x.line)).toEqual(before);
   expect(d.filter(x => x.op !== '-').map(x => x.line)).toEqual(after);
 });
+
+test('Ask AI sends the picker range itself, not a preset token', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../web/static/queryAssist.js'), 'utf8');
+  const yesterday = { start: '2026-11-30T05:00:00.000Z', end: '2026-12-01T05:00:00.000Z' };
+  const TimePicker = { getTimeRange: () => yesterday };
+  const window = { TimePicker };
+  new Function('window', 'TimePicker', src)(window, TimePicker);
+  expect(window.QueryAssist.timeRange()).toEqual(yesterday);
+  expect(QA.timeRange()).toEqual({ time_range: '24h' });
+});

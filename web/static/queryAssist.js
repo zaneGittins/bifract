@@ -2,8 +2,6 @@
 // shows it as a diff against the editor. Nothing runs until the user says so.
 
 const QueryAssist = {
-    TIME_RANGES: new Set(['5m', '15m', '1h', '6h', '12h', '24h', '7d', '30d', 'all']),
-
     STATUS_RETRY_MS: 30000,
 
     _enabled: null,     // null until /notebooks/ai-status answers
@@ -94,9 +92,10 @@ const QueryAssist = {
         return (document.getElementById('queryInput')?.value || '').trim();
     },
 
+    // The picker's resolved range, so every picker choice reaches the tools.
     timeRange() {
-        const range = window.TimePicker ? TimePicker.serializeRange() : null;
-        return range && this.TIME_RANGES.has(range.time_range) ? range.time_range : '24h';
+        const range = window.TimePicker ? TimePicker.getTimeRange() : null;
+        return range && range.start && range.end ? { start: range.start, end: range.end } : { time_range: '24h' };
     },
 
     // again repeats the last request against the same starting query; a new
@@ -117,7 +116,7 @@ const QueryAssist = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
-                body: JSON.stringify({ prompt, current_query: base, time_range: this.timeRange() }),
+                body: JSON.stringify({ prompt, current_query: base, ...this.timeRange() }),
                 signal: abort.signal,
             });
             if (!resp.ok) {

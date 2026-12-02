@@ -138,6 +138,12 @@ func (m *Manager) prepare(ctx context.Context, origin *http.Request, tool aitool
 // withUserWindow forces the range the UI picker selected onto any tool that
 // takes one. The picker governs what a tool may scan; the model does not.
 func withUserWindow(tool aitools.Tool, args json.RawMessage, timeRange string) json.RawMessage {
+	start, end := resolveWindow(timeRange)
+	return withWindow(tool, args, start, end)
+}
+
+// withWindow forces an absolute range onto any tool that takes one.
+func withWindow(tool aitools.Tool, args json.RawMessage, start, end time.Time) json.RawMessage {
 	if !tool.TakesWindow() {
 		return args
 	}
@@ -148,7 +154,6 @@ func withUserWindow(tool aitools.Tool, args json.RawMessage, timeRange string) j
 			return args
 		}
 	}
-	start, end := resolveWindow(timeRange)
 	fields["start"] = start.UTC().Format(time.RFC3339)
 	fields["end"] = end.UTC().Format(time.RFC3339)
 
