@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"bifract/pkg/fractals"
 	"bifract/pkg/llm"
@@ -311,5 +312,68 @@ func TestScopeFractalWithoutScopeIsAClientError(t *testing.T) {
 	h := &Handler{}
 	if _, err := h.scopeFractal(context.Background(), "", "p1"); !errors.Is(err, errNoScope) {
 		t.Fatalf("err = %v, want errNoScope", err)
+	}
+}
+
+// The picker's resolved window reaches the tools as is, so ranges without a
+// preset token (Yesterday, 14d, custom) are sampled rather than the last 24h.
+func TestAssistQueryUsesThePickersWindow(t *testing.T) {
+	model := &scriptedModel{replies: []string{
+		toolReply("c1", "get_field_stats", map[string]any{"query": "*", "start": "2001-01-01T00:00:00Z"}),
+		toolReply("c2", "propose_query", map[string]any{"query": "event_id=1", "explanation": "x"}),
+	}}
+	var sent []map[string]any
+	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path == "/api/v1/query/validate" {
+			json.NewEncoder(w).Encode(map[string]any{"valid": true})
+			return
+		}
+		sent = append(sent, body)
+		json.NewEncoder(w).Encode(map[string]any{"success": true})
+	})
+	m := &Manager{llm: model.serve(t), tools: chatTools(t), router: router}
+
+	start, end := "2026-11-30T05:00:00Z", "2026-12-01T05:00:00Z"
+	// As the browser sends them, with milliseconds.
+	events := runAssist(t, m, QueryAssistRequest{Prompt: "failures", Start: "2026-11-30T05:00:00.000Z", End: "2026-12-01T05:00:00.000Z"})
+
+	if last := events[len(events)-1]; last.Type != "result" {
+		t.Fatalf("last event = %+v, want a result", last)
+	}
+	if len(sent) != 1 {
+		t.Fatalf("tool requests = %v, want one", sent)
+	}
+	if sent[0]["start"] != start || sent[0]["end"] != end {
+		t.Errorf("tool scanned %v to %v, want %s to %s", sent[0]["start"], sent[0]["end"], start, end)
+	}
+}
+
+func TestAssistWindowRejectsABadRange(t *testing.T) {
+	for _, req := range []QueryAssistRequest{
+		{Start: "yesterday", End: "2026-12-01T05:00:00Z"},
+		{Start: "2026-12-01T05:00:00Z"},
+		{Start: "2026-12-01T05:00:00Z", End: "2026-11-30T05:00:00Z"},
+		{Start: "2026-12-01T05:00:00Z", End: "2026-12-01T05:00:00Z"},
+	} {
+		if _, _, err := req.window(); err == nil {
+			t.Errorf("%+v was accepted", req)
+		}
+	}
+	start, end, err := QueryAssistRequest{TimeRange: "7d"}.window()
+	if err != nil || end.Sub(start) != 7*24*time.Hour {
+		t.Errorf("preset 7d = %s to %s, %v", start, end, err)
+	}
+}
+
+// A malformed range is the caller's mistake, answered before any model call.
+func TestHandleQueryAssistRejectsABadRange(t *testing.T) {
+	h := &Handler{manager: &Manager{}}
+	body := `{"prompt":"failures","start":"2026-12-01T05:00:00Z","end":"2026-11-30T05:00:00Z"}`
+	rec := httptest.NewRecorder()
+	h.HandleQueryAssist(rec, httptest.NewRequest(http.MethodPost, "/api/v1/query/assist/stream", strings.NewReader(body)))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "start must be before end") {
+		t.Errorf("status %d, body %s", rec.Code, rec.Body.String())
 	}
 }

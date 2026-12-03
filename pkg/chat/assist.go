@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,30 @@ type QueryAssistRequest struct {
 	// CurrentQuery is what the editor holds, so "only failures" can refine it.
 	CurrentQuery string `json:"current_query,omitempty"`
 	TimeRange    string `json:"time_range,omitempty"`
+	// Start and End, RFC3339, are the picker's resolved range and win over
+	// TimeRange, which only knows the fixed presets.
+	Start string `json:"start,omitempty"`
+	End   string `json:"end,omitempty"`
+}
+
+// window is the range the request's tools may scan.
+func (req QueryAssistRequest) window() (start, end time.Time, err error) {
+	if req.Start == "" && req.End == "" {
+		start, end = resolveWindow(req.TimeRange)
+		return start, end, nil
+	}
+	start, err = time.Parse(time.RFC3339, req.Start)
+	if err != nil {
+		return start, end, errors.New("start must be an RFC3339 time")
+	}
+	end, err = time.Parse(time.RFC3339, req.End)
+	if err != nil {
+		return start, end, errors.New("end must be an RFC3339 time")
+	}
+	if !start.Before(end) {
+		return start, end, errors.New("start must be before end")
+	}
+	return start, end, nil
 }
 
 // QueryAssistResult is the proposal the palette shows. It never runs on its own.
@@ -133,6 +158,11 @@ func (m *Manager) AssistQuery(origin *http.Request, w io.Writer, flusher http.Fl
 	ctx, cancel := context.WithTimeout(origin.Context(), assistTimeout)
 	defer cancel()
 	fail := func(msg string) { sendSSEEvent(w, flusher, StreamEvent{Type: "error", Content: msg}) }
+	start, end, err := req.window()
+	if err != nil {
+		fail(err.Error())
+		return
+	}
 
 	messages := []llmMessage{
 		{Role: "system", Content: assistSystemPrompt(fractal, m.getNormalizerHints(ctx))},
@@ -189,7 +219,7 @@ func (m *Manager) AssistQuery(origin *http.Request, w io.Writer, flusher http.Fl
 				continue
 			}
 			sendSSEEvent(w, flusher, StreamEvent{Type: "tool_call", ToolName: tc.Function.Name, ToolCallID: tc.ID})
-			args := withUserWindow(tool, json.RawMessage(tc.Function.Arguments), req.TimeRange)
+			args := withWindow(tool, json.RawMessage(tc.Function.Arguments), start, end)
 			result, err := m.runTool(ctx, origin, tool, args, fractalID)
 			if err != nil {
 				result = toolError("%s", err.Error())
@@ -275,8 +305,9 @@ func (h *Handler) HandleQueryAssist(w http.ResponseWriter, r *http.Request) {
 		h.respondError(w, http.StatusBadRequest, fmt.Sprintf("prompt is too long (max %d characters)", assistMaxPrompt))
 		return
 	}
-	if req.TimeRange == "" {
-		req.TimeRange = "24h"
+	if _, _, err := req.window(); err != nil {
+		h.respondError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if !h.manager.llm.Enabled() {
 		h.respondError(w, http.StatusServiceUnavailable, llm.ErrNotConfigured.Error())

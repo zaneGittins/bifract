@@ -36101,7 +36101,13 @@
           "current_query": {
             "type": "string"
           },
+          "end": {
+            "type": "string"
+          },
           "prompt": {
+            "type": "string"
+          },
+          "start": {
             "type": "string"
           },
           "time_range": {
