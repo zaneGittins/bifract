@@ -88,6 +88,9 @@ type FieldRegistry struct {
 	// specific Iceberg table this query targets. Nil in hot mode, and nil-safe in
 	// iceberg mode (no `_ice_` pruning). See icebergEqualityPredicate.
 	icePromoted map[string]bool
+	// sourceColumns are the flat columns a subquery source exposes, which hold
+	// what a stored field read would otherwise take from the fields JSON.
+	sourceColumns map[string]bool
 	// groupKeys maps a grouping key's field name to the alias it is addressable by
 	// after the aggregation. See SetGroupKeyAlias.
 	groupKeys map[string]string
@@ -153,6 +156,7 @@ func (r *FieldRegistry) Clone() *FieldRegistry {
 	}
 	c.normLogIndexHints = r.normLogIndexHints
 	c.timezone = r.timezone
+	c.sourceColumns = r.sourceColumns
 	for k, v := range r.groupKeys {
 		c.groupKeys[k] = v
 	}
