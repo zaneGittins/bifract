@@ -519,7 +519,8 @@ func groupChainEntities(ctx *CommandContext, chainFields []string, meta *ChainMe
 			return ctx.Registry.Column(f).sql, false
 		default:
 			// The value is grouped by, and a bare Dynamic subcolumn errors 44.
-			return ctx.Registry.jsonRef(f).sql, true
+			r := ctx.Registry.jsonRef(f)
+			return r.sql, r.typ != typeNumber
 		}
 	}
 	if len(chainFields) == 1 {
@@ -541,8 +542,9 @@ func groupChainEntities(ctx *CommandContext, chainFields []string, meta *ChainMe
 	}
 	elems := make([]string, len(chainFields))
 	for i, f := range chainFields {
-		elems[i], _ = ref(f)
-		if e := ctx.Registry.Get(f); e != nil && e.Kind == FieldKindJoined && ctx.Plan.lookup.AtScan {
+		var text bool
+		elems[i], text = ref(f)
+		if !text {
 			elems[i] = fmt.Sprintf("toString(%s)", f) // the identity array holds strings
 		}
 	}
