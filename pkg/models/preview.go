@@ -200,7 +200,11 @@ func (m *Manager) Preview(ctx context.Context, fractalID string, mt ModelType, d
 	whereExtra := fmt.Sprintf("timestamp >= %s AND timestamp < %s",
 		sqlquote.String(start.Format("2006-01-02 15:04:05")), sqlquote.String(end.Format("2006-01-02 15:04:05")))
 
-	agg, err := buildModelSelect(def, mt, m.ch.ReadTable(), whereExtra, fractalID, recordedHistory)
+	// The scan is already clipped to the window, so aggregate in the unwindowed
+	// layout: the windowed readers anchor at now(), not at the preview's end.
+	aggDef := def
+	aggDef.HistoryDays = 0
+	agg, err := buildModelSelect(aggDef, mt, m.ch.ReadTable(), whereExtra, fractalID, recordedHistory)
 	if err != nil {
 		return nil, fmt.Errorf("build preview aggregation: %w", err)
 	}
