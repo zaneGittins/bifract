@@ -5535,6 +5535,25 @@ func TestSourceProjectionsListAliasedColumns(t *testing.T) {
 	}
 }
 
+// An assignment the formatter computes reads the same row the scan does, so a
+// model building its own scan has to be told about it like any other column.
+func TestSourceAssignmentsListComputedAssignments(t *testing.T) {
+	pipeline, err := ParseQuery(`* | lc := lower(image) | len(image, as=n)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := TranslateToSQLWithOrder(pipeline, QueryOptions{FractalID: "f", MaxRows: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []SourceProjection{{Alias: "n", Expr: "length(fields.`image`::String)"}}; !slices.Equal(res.SourceProjections, want) {
+		t.Errorf("projections %+v, want %+v", res.SourceProjections, want)
+	}
+	if want := []SourceProjection{{Alias: "lc", Expr: "lower(fields.`image`::String)"}}; !slices.Equal(res.SourceAssignments, want) {
+		t.Errorf("assignments %+v, want %+v", res.SourceAssignments, want)
+	}
+}
+
 // A model_lookup key naming a column an earlier command produced has to be looked
 // up as the value that command computed. Resolved as a stored field it read empty
 // on every row, so both the strict prefilter and the join matched nothing and the

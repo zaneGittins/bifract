@@ -203,6 +203,10 @@ type TranslationResult struct {
 	// caller keeping SourceWhere has to project these alongside it or the scan
 	// references a column nothing defines.
 	SourceProjections []SourceProjection
+	// SourceAssignments are the computed assignments, which the outer formatter
+	// evaluates over the scan's row. A caller building its own scan computes the
+	// ones it reads.
+	SourceAssignments []SourceProjection
 	// TimeScopedSubquery is true when the SQL embeds a subquery that carries its
 	// own copy of the query's time bounds (join / model_lookup). Re-translating
 	// such a query over a narrower window also narrows that subquery, which drops
@@ -560,6 +564,19 @@ func (q *plannedQuery) applyAssignment(assignment AssignmentNode, at position) e
 	}
 	q.deferredAssignments = append(q.deferredAssignments, deferredAssignment{Field: assignment.Field, Alias: safeField, SQL: sqlExpr})
 	return nil
+}
+
+// sourceAssignments are the assignments the formatter computes from the scan's
+// row, less any column the scan already computes under the same name.
+func (q *plannedQuery) sourceAssignments() []SourceProjection {
+	scan := q.ctx.Plan.sourceProjections()
+	var out []SourceProjection
+	for _, da := range q.deferredAssignments {
+		if !slices.ContainsFunc(scan, func(p SourceProjection) bool { return p.Alias == da.Alias }) {
+			out = append(out, SourceProjection{Alias: da.Alias, Expr: da.SQL})
+		}
+	}
+	return out
 }
 
 // executeCommand runs one command at its position, reinstating what it declared,
@@ -1109,6 +1126,7 @@ func (q *plannedQuery) finalize() (*TranslationResult, error) {
 		SourceWhere:         conjuncts(plan.SourceStage().Layer.Where),
 		SourceWhereComplete: plan.sourceWhereComplete(),
 		SourceProjections:   plan.sourceProjections(),
+		SourceAssignments:   q.sourceAssignments(),
 		FieldOrder:          fieldOrder,
 		IsAggregated:        plan.IsAggregated || len(active.Layer.GroupBy) > 0,
 		ChartType:           plan.chart.kind,

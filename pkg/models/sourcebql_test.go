@@ -305,3 +305,65 @@ func TestWindowUnsafeCommandsAreCanonical(t *testing.T) {
 		}
 	}
 }
+
+// A key the source computes is projected by the model's scan, an assignment as
+// much as a command output, and stored as a string whatever type it computes.
+func TestComputedKeyIsProjectedAsAString(t *testing.T) {
+	for _, bql := range []string{`* | n := len(image)`, `* | len(image, as=n)`} {
+		def, err := resolveSourceFor(ModelDefinition{SourceBQL: bql, PartitionKey: "host", ValueKey: "n"}, parser.QueryOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sql, err := BuildBackfillInsert(def, ModelTypeRarity, "tgt", "logs", "", "f1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"length(fields.`image`::String) AS n", "SELECT * REPLACE (toString(n) AS n)"} {
+			if !strings.Contains(sql, want) {
+				t.Errorf("%s: missing %q in\n%s", bql, want, sql)
+			}
+		}
+	}
+}
+
+// A computed column named after a log table column would shadow it in the
+// model's scan: fields := ... hides the JSON every other field is read from.
+func TestComputedColumnCannotShadowALogColumn(t *testing.T) {
+	for _, bql := range []string{`* | fields := lower(image)`, `* | norm_log := lower(norm_log)`, `* | lowercase(norm_log)`} {
+		def := ModelDefinition{SourceBQL: bql, PartitionKey: "host", ValueKey: "image"}
+		if err := validateSourceProducedKeys(ModelTypeRarity, def); err == nil || !strings.Contains(err.Error(), "log table") {
+			t.Errorf("%s: want a log table column refusal, got %v", bql, err)
+		}
+	}
+}
+
+// An assignment the model does not read stays out of its scan, so the statement
+// is the one the source rendered without it, whatever the assignment's name.
+func TestUnreadAssignmentLeavesTheScanAlone(t *testing.T) {
+	plain, err := resolveSourceFor(ModelDefinition{SourceBQL: `image = "c:/a"`, PartitionKey: "host", ValueKey: "image"}, parser.QueryOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := BuildBackfillInsert(plain, ModelTypeRarity, "tgt", "logs", "", "f1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bql := range []string{`* | x := lower(image) | image = "c:/a"`, `* | a.b := lower(image) | image = "c:/a"`} {
+		def, err := resolveSourceFor(ModelDefinition{SourceBQL: bql, PartitionKey: "host", ValueKey: "image"}, parser.QueryOptions{})
+		if err != nil {
+			t.Fatalf("%s: %v", bql, err)
+		}
+		got, err := BuildBackfillInsert(def, ModelTypeRarity, "tgt", "logs", "", "f1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: got\n%s\nwant\n%s", bql, got, want)
+		}
+	}
+	// Read as a key, a name the scan cannot carry is refused rather than read empty.
+	_, err = resolveSourceFor(ModelDefinition{SourceBQL: `* | a.b := lower(image)`, PartitionKey: "host", ValueKey: "a.b"}, parser.QueryOptions{})
+	if err == nil || !strings.Contains(err.Error(), "letters, digits and underscores") {
+		t.Errorf("a dotted computed key: got %v", err)
+	}
+}

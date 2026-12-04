@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -258,9 +259,20 @@ func buildModelSelect(def ModelDefinition, mt ModelType, sourceTable, whereExtra
 			b.WriteString(fmt.Sprintf("\n    AND %s", whereExtra))
 		}
 		b.WriteString("\n),\n")
+		prevCTE := "base"
+		// The model stores and compares its keys as strings, and a computed one can be
+		// any type (len() is a UInt64). Converted a layer up, because a predicate in
+		// the scan may read the column as the type the query computed.
+		if keys := computedKeyColumns(def, mt); len(keys) > 0 {
+			conv := make([]string, len(keys))
+			for i, k := range keys {
+				conv[i] = fmt.Sprintf("toString(%s) AS %s", k, k)
+			}
+			b.WriteString(fmt.Sprintf("keys AS (\n    SELECT * REPLACE (%s)\n    FROM base\n),\n", strings.Join(conv, ", ")))
+			prevCTE = "keys"
+		}
 
 		// Extraction CTEs — reference columns by plain name since base CTE aliased them.
-		prevCTE := "base"
 		for i, ext := range def.Extractions {
 			cteName := fmt.Sprintf("e%d", i)
 			fromRef := ext.FromField
@@ -1025,6 +1037,19 @@ func BuildNetPreviewPairs(def ModelDefinition, mt ModelType, sourceTable, fracta
 // chFloatLiteral renders a float as a ClickHouse numeric literal without exponent noise.
 func chFloatLiteral(f float64) string {
 	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
+// computedKeyColumns are the fields the final SELECT names that the source query
+// computes rather than reads from the log.
+func computedKeyColumns(def ModelDefinition, mt ModelType) []string {
+	var out []string
+	for _, f := range modelReferencedFields(def, mt) {
+		if f != "" && !slices.Contains(out, f) &&
+			slices.ContainsFunc(def.projections, func(p parser.SourceProjection) bool { return p.Alias == f }) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // modelReferencedFields names every log field the final SELECT refers to by plain

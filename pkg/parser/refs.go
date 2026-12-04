@@ -220,6 +220,9 @@ var scanColumns = map[string]bool{
 	"ingest_timestamp": true, normLogColumn: true, "normalizer": true,
 }
 
+// IsScanColumn reports whether name is a column of the logs table itself.
+func IsScanColumn(name string) bool { return scanColumns[name] }
+
 // columnRef is a column the translator itself names, such as timestamp or _count,
 // which reads nothing else.
 func columnRef(col string) sqlRef {

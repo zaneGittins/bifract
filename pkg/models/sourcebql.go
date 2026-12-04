@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -34,6 +35,32 @@ var (
 type compiledSource struct {
 	preds       []string
 	projections []parser.SourceProjection
+	assignments []parser.SourceProjection
+}
+
+// apply carries the compiled source into def. An assignment is computed above the
+// scan the model replaces, so it is projected only when the model reads it.
+func (s compiledSource) apply(def ModelDefinition) (ModelDefinition, error) {
+	named := []string{def.PartitionKey, def.ValueKey}
+	named = append(named, def.KeyFields...)
+	for _, ext := range def.Extractions {
+		named = append(named, ext.FromField)
+	}
+	projections := slices.Clone(s.projections)
+	for _, a := range s.assignments {
+		bare := strings.Trim(a.Alias, "`")
+		if !slices.Contains(named, bare) {
+			continue
+		}
+		if !parser.IsPlainFieldName(a.Alias) {
+			return def, fmt.Errorf("source query: the model reads %q, which an assignment computes; "+
+				"a computed key needs a name of letters, digits and underscores", bare)
+		}
+		projections = append(projections, a)
+	}
+	def.compiled, def.compiledSet = s.preds, true
+	def.projections = modelProjections(projections, def.Extractions)
+	return def, nil
 }
 
 // compileSourcePredicates returns the WHERE predicates a model's source query
@@ -83,6 +110,7 @@ func compileSourcePredicates(bql string, dicts parser.QueryOptions) (compiledSou
 	}
 	out.preds = preds
 	out.projections = res.SourceProjections
+	out.assignments = res.SourceAssignments
 	return out, nil
 }
 
@@ -406,12 +434,16 @@ var modelOwnedColumns = map[string]bool{
 
 // checkNoOwnedColumnShadowed refuses a source that computes a column, or an
 // extraction that produces one, named like a column the model's own statement
-// defines. Both land in the same CTE namespace.
+// defines or its scan reads from the log table. All land in the same CTE namespace.
 func checkNoOwnedColumnShadowed(computed []string) error {
 	for _, name := range computed {
 		if modelOwnedColumns[name] {
 			return fmt.Errorf("the source query computes a column called %q, which is the name a "+
 				"model's own state gives one of its columns: name it something else with as=", name)
+		}
+		if parser.IsScanColumn(name) {
+			return fmt.Errorf("the source query computes a column called %q, which is a column of "+
+				"the log table the model reads: give the value another name", name)
 		}
 	}
 	return nil
