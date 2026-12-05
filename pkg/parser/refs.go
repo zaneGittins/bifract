@@ -240,8 +240,11 @@ func (r *FieldRegistry) Stored(name string) sqlRef {
 }
 
 // jsonRef is a read of the stored field name as its JSON sub-column, whatever the
-// registry holds under that name.
+// registry holds under that name. A subquery source's column is read by name.
 func (r *FieldRegistry) jsonRef(name string) sqlRef {
+	if r.sourceColumns[name] {
+		return r.Column(name)
+	}
 	r.readPath(name)
 	return r.record(sqlRef{sql: jsonFieldRef(name), name: name, form: refExpr, deps: deps{scan: true}, typ: typeText})
 }
