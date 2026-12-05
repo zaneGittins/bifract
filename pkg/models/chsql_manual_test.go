@@ -1078,3 +1078,46 @@ func TestCHPreviewWindowedModels(t *testing.T) {
 		}
 	}
 }
+
+// A key the source computes is stored as the value the query computed, whatever
+// its type: an assignment used to read an absent log field and store nothing, and
+// a numeric command output failed every insert comparing it with an empty string.
+func TestCHComputedSourceKeys(t *testing.T) {
+	d := newCHDB(t)
+	d.exec("ALTER TABLE logs ADD COLUMN log_id String",
+		`INSERT INTO logs (fractal_id, timestamp, ingest_timestamp, fields, log_id) SELECT 'f1', now64(3, 'UTC'), now64(3, 'UTC'), '{"host":"h1","image":"C:/A/Svc.exe"}', '1'`)
+	now := time.Now().UTC()
+	for i, c := range []struct {
+		source, key, want string
+	}{
+		{`* | lc := lower(image)`, "lc", "c:/a/svc.exe"},
+		{`* | len(image, as=n)`, "n", "12"},
+		{`* | n := len(image)`, "n", "12"},
+	} {
+		def, err := resolveSourceFor(ModelDefinition{SourceBQL: c.source, PartitionKey: "host", ValueKey: c.key}, parser.QueryOptions{})
+		if err != nil {
+			t.Fatalf("%s: %v", c.source, err)
+		}
+		table := fmt.Sprintf("k%d", i)
+		ddl, err := GenerateDDL(def, ModelTypeRarity, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ins, err := BuildBackfillInsert(def, ModelTypeRarity, table, "logs", "", "f1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.exec(ddl, ins)
+		rows := d.rows("SELECT partition_val, value_val FROM " + table)
+		if len(rows) != 1 || getString(rows[0], "partition_val") != "h1" || getString(rows[0], "value_val") != c.want {
+			t.Errorf("%s: state %v, want h1 %s", c.source, rows, c.want)
+		}
+		// The alert query computes the key the same way and finds it in the state.
+		opts := parser.QueryOptions{StartTime: now.Add(-time.Hour), EndTime: now.Add(time.Minute), MaxRows: 100, FractalID: "f1",
+			Models: map[string]parser.AnalyticsModelInfo{table: {TableName: table, ModelType: "rarity", Keys: def.LookupKeys(ModelTypeRarity), MinSample: 1, FractalID: "f1"}}}
+		q := fmt.Sprintf(`%s | model_lookup(model="%s", key=[host, %s]) | table(host, %s, model_count)`, c.source, table, c.key, c.key)
+		if got, want := d.lookupRows(q, opts), []string{"h1|" + c.want + "|1"}; !slices.Equal(got, want) {
+			t.Errorf("%s: lookup rows %v, want %v", c.source, got, want)
+		}
+	}
+}

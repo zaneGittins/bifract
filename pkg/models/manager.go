@@ -589,9 +589,7 @@ func (m *Manager) ResolveSource(ctx context.Context, def ModelDefinition, fracta
 	if err != nil {
 		return def, err
 	}
-	def.compiled, def.compiledSet = src.preds, true
-	def.projections = modelProjections(src.projections, def.Extractions)
-	return def, nil
+	return src.apply(def)
 }
 
 // ---- ClickHouse object lifecycle ----

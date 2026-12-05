@@ -228,9 +228,7 @@ func resolveSourceFor(def ModelDefinition, dicts parser.QueryOptions) (ModelDefi
 	if err != nil {
 		return def, err
 	}
-	def.compiled, def.compiledSet = src.preds, true
-	def.projections = modelProjections(src.projections, def.Extractions)
-	return def, nil
+	return src.apply(def)
 }
 
 // An extraction output shares the CTE namespace with the model's own columns, so
