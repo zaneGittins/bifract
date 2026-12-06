@@ -374,24 +374,25 @@ func checkNoProjectedRefs(preds []string, projections []parser.SourceProjection)
 	return nil
 }
 
-// stripSQLStrings blanks single-quoted literals so a column name is not found
-// inside one: dictGetOrDefault(..., 'tool', ...) names the attribute, not a column.
+// stripSQLStrings blanks single-quoted literals and backquoted identifiers so a
+// column name is not found inside one: dictGetOrDefault(..., 'tool', ...) names
+// the attribute and fields.`image` a stored path, neither a computed column.
 func stripSQLStrings(sql string) string {
 	var b strings.Builder
-	inStr := false
+	var quote byte
 	for i := 0; i < len(sql); i++ {
 		c := sql[i]
-		if c == '\'' {
-			// A doubled quote escapes itself inside a literal.
-			if inStr && i+1 < len(sql) && sql[i+1] == '\'' {
-				i++
-				continue
-			}
-			inStr = !inStr
-			continue
-		}
-		if !inStr {
+		switch {
+		case quote == 0 && (c == '\'' || c == '`'):
+			quote = c
+		case quote == 0:
 			b.WriteByte(c)
+		case c == '\\':
+			i++
+		case c == quote && i+1 < len(sql) && sql[i+1] == quote:
+			i++
+		case c == quote:
+			quote = 0
 		}
 	}
 	return b.String()

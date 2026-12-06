@@ -283,16 +283,44 @@ func TestPredicateOnAProjectedColumn(t *testing.T) {
 	}
 }
 
-// A column name appearing inside a SQL string literal is not a column reference:
-// dictGetOrDefault(..., 'tool', ...) names the dictionary attribute.
+// Literals and backquoted identifiers are blanked, so a name inside either is
+// not a column reference: dictGetOrDefault(..., 'tool', ...) names the
+// dictionary attribute and fields.`image` is a stored path.
 func TestStripSQLStrings(t *testing.T) {
-	in := `dictGetOrDefault('logs.d', 'tool', toString(fields.` + "`image`" + `::String), '') = '1' AND tool > 2`
-	got := stripSQLStrings(in)
-	if strings.Count(got, "tool") != 1 {
-		t.Fatalf("want only the bare reference left, got %q", got)
+	cases := []struct{ in, want string }{
+		{`dictGetOrDefault('logs.d', 'tool', x) = '1' AND tool > 2`, `dictGetOrDefault(, , x) =  AND tool > 2`},
+		{"lower(fields.`image`::String) = 'x'", "lower(fields.::String) = "},
+		{`a = 'it''s' AND tool > 2`, `a =  AND tool > 2`},
+		{`a = 'it\'s' AND tool > 2`, `a =  AND tool > 2`},
+		{`a = 'back\\' AND tool > 2`, `a =  AND tool > 2`},
+		{"fields.`we``ird` = 'q' AND tool > 2", "fields. =  AND tool > 2"},
+		{"fields.`a\\`b` = 'q' AND tool > 2", "fields. =  AND tool > 2"},
 	}
-	if strings.Contains(got, "logs.d") {
-		t.Fatalf("quoted literal survived: %q", got)
+	for _, c := range cases {
+		if got := stripSQLStrings(c.in); got != c.want {
+			t.Errorf("stripSQLStrings(%q)\n got %q\nwant %q", c.in, got, c.want)
+		}
+	}
+}
+
+// A network model filtering on a field the source rewrote in place reads the
+// stored path, which is quoted, so the check must not refuse it.
+func TestNetworkFilterOnRewrittenField(t *testing.T) {
+	const bql = `* | lowercase(image) | image = "x"`
+	src, err := compileSourcePredicates(bql, parser.QueryOptions{})
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	def := ModelDefinition{
+		SourceBQL:   bql,
+		compiled:    src.preds,
+		compiledSet: true,
+		projections: src.projections,
+		KeyFields:   []string{"src_ip"},
+		Network:     &NetworkFieldMap{SrcField: "src_ip", DstField: "dst_ip", PortField: "dst_port"},
+	}
+	if _, err := BuildNetStateInsert(def, "state", "logs", "", "f1"); err != nil {
+		t.Fatalf("preds %q, projections %v: %v", src.preds, src.projections, err)
 	}
 }
 
