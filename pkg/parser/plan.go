@@ -358,6 +358,8 @@ type windowPlan struct {
 	layers           []QueryLayer
 	zScoreExpr       string
 	outlierThreshold string
+	// above are assignments that read a score, computed over the scored rows.
+	above []SelectExpr
 }
 
 // chartPlan is the chart the result is drawn as and the layers that reshape it

@@ -1306,6 +1306,16 @@ func (q *plannedQuery) wrapLayers(fieldOrder []string) []string {
 		if plan.window.outlierThreshold != "" {
 			fieldOrder = append(fieldOrder, "_is_outlier")
 		}
+		// Each assignment over the scored rows is its own layer, so it reads the
+		// value an earlier one gave its name and replaces it.
+		for _, s := range plan.window.above {
+			if slices.Contains(fieldOrder, s.Name()) {
+				plan.window.layers = append(plan.window.layers, QueryLayer{Selects: []SelectExpr{{Expr: "* REPLACE (" + s.String() + ")"}}})
+				continue
+			}
+			plan.window.layers = append(plan.window.layers, QueryLayer{Selects: []SelectExpr{{Expr: "*"}, s}})
+			fieldOrder = append(fieldOrder, s.Name())
+		}
 	}
 	if plan.histogram.buckets > 0 {
 		buildHistogramLayers(plan, q.ctx)
@@ -1396,6 +1406,14 @@ func applyAssignmentStage(ctx *CommandContext, a AssignmentNode) error {
 		return assignmentError(a.Field, err)
 	}
 
+	if readsWindowScore(ctx, got) {
+		// The score exists only above the window layers, so it is computed there,
+		// and is itself a column only there.
+		ctx.Plan.window.above = append(ctx.Plan.window.above, selectAs(sqlExpr, safeField))
+		ctx.Registry.Register(safeField, FieldKindWindow, safeField, ctx.CmdIndex)
+		ctx.Registry.setRead(safeField, got)
+		return nil
+	}
 	if _, err := pushCarryForwardStage(ctx); err != nil {
 		return fmt.Errorf("assignment %q stage finalize: %w", a.Field, err)
 	}
@@ -1408,6 +1426,18 @@ func applyAssignmentStage(ctx *CommandContext, a AssignmentNode) error {
 	ctx.Registry.SetResolveExpr(safeField, safeField)
 	ctx.Registry.setRead(safeField, got)
 	return nil
+}
+
+// readsWindowScore reports whether an expression read a z-score window output,
+// or a value computed from one.
+func readsWindowScore(ctx *CommandContext, got reads) bool {
+	if ctx.Plan.window.zScoreExpr == "" {
+		return false
+	}
+	return slices.ContainsFunc(got, func(r sqlRef) bool {
+		entry := ctx.Registry.Get(r.name)
+		return entry != nil && entry.ClassifyKind() == FieldKindWindow
+	})
 }
 
 // assembleGroupBySelects builds the SELECT of a GROUP BY stage: each key as a
