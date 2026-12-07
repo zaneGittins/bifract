@@ -209,6 +209,8 @@ Same as `modifiedZScore()` plus `_is_outlier`: 1 when `|_modified_z|` exceeds `t
 
 A filter after either keeps scored rows: `madOutlier(latency) | host="web1"` scores web1 against every row, while `host="web1" | madOutlier(latency)` scores it against itself.
 
+So does `head()`, `tail()` or `limit()` after either, in the order of any sort before it: `madOutlier(latency) | sort(_modified_z, order=desc) | head(10)` is the ten highest scores.
+
 ## Analyze fields
 
 ```

@@ -360,6 +360,22 @@ type windowPlan struct {
 	outlierThreshold string
 	// above are assignments that read a score, computed over the scored rows.
 	above []SelectExpr
+	// caps are the head(), tail() and limit() after the score, in pipeline order.
+	caps []windowCap
+}
+
+// windowCap selects from the scored rows, so it runs above the window layers.
+// where holds the filters written between the previous cap and this one. sort is
+// the sort it followed, and sorts how many sort terms the stage had then. byTime
+// marks an order that defaulted to the log's time.
+type windowCap struct {
+	at      int
+	orderBy []OrderTerm
+	limit   string
+	where   []predicate
+	sort    []OrderTerm
+	sorts   int
+	byTime  bool
 }
 
 // chartPlan is the chart the result is drawn as and the layers that reshape it
@@ -606,7 +622,7 @@ func (p *QueryPlan) havingStageIndex() int {
 // hasDeferredWrap reports whether renderStandard will emit the outer layer that
 // carries deferred filters/ordering (and strips the exported hidden columns).
 func (p *QueryPlan) hasDeferredWrap() bool {
-	return len(p.deferred.where) > 0 || len(p.deferred.orderBy) > 0 || p.deferred.limit != ""
+	return len(p.deferred.where) > 0 || len(p.deferred.orderBy) > 0 || p.deferred.limit != "" || len(p.window.caps) > 0
 }
 
 // deferredScope returns the plan's scope for expressions relocated above the source

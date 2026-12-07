@@ -69,6 +69,9 @@ func (h *limitHandler) Execute(cmd CommandNode, ctx *CommandContext) error {
 		return fmt.Errorf("limit(): %w", err)
 	}
 	if n > 0 {
+		if capScoredRows(ctx, n, defaultRowOrder(ctx.Opts), false) {
+			return nil
+		}
 		ctx.Plan.CurrentStage().Layer.Limit = fmt.Sprintf("LIMIT %d", n)
 		capRows(ctx)
 	}
@@ -87,6 +90,9 @@ func (h *headHandler) Execute(cmd CommandNode, ctx *CommandContext) error {
 	n, err := rowCount(cmd, 200)
 	if err != nil {
 		return fmt.Errorf("head(): %w", err)
+	}
+	if capScoredRows(ctx, n, reverseOrderBy(dedupScanOrder(ctx.Opts)), false) {
+		return nil
 	}
 	// On aggregated stages timestamp is neither grouped nor aggregated, so
 	// ordering by it is invalid (ClickHouse error 215). Keep the existing
@@ -112,6 +118,9 @@ func (h *tailHandler) Execute(cmd CommandNode, ctx *CommandContext) error {
 	if err != nil {
 		return fmt.Errorf("tail(): %w", err)
 	}
+	if capScoredRows(ctx, n, reverseOrderBy(dedupScanOrder(ctx.Opts)), true) {
+		return nil
+	}
 	// On aggregated stages timestamp is neither grouped nor aggregated, so
 	// ordering by it is invalid (ClickHouse error 215). The "last N" rows are
 	// the first N of the reversed existing ordering.
@@ -135,6 +144,47 @@ func capRows(ctx *CommandContext) {
 	l := &ctx.Plan.SourceStage().Layer
 	l.Caps = append(l.Caps, RowCap{At: ctx.CmdIndex, OrderBy: l.OrderBy, LimitBy: l.LimitBy, ScanLimitBy: l.LimitBy, limitByDeps: l.limitByDeps, scanDeps: l.limitByDeps, Limit: l.Limit})
 	l.OrderBy, l.LimitBy, l.limitByDeps, l.Limit = nil, "", deps{}, ""
+}
+
+// capScoredRows records a cap after a window score, which keeps n of the scored
+// rows rather than limiting the rows scored. It orders them by the sort in
+// effect, else on log rows by def, reversed for tail(). It reports whether there
+// was a score to cap.
+func capScoredRows(ctx *CommandContext, n int, def []OrderTerm, reverse bool) bool {
+	plan := ctx.Plan
+	if plan.window.zScoreExpr == "" {
+		return false
+	}
+	stage := plan.CurrentStage()
+	sort := scoredSort(plan, stage)
+	order := sort
+	byTime := len(order) == 0 && !isAggregatedStage(plan, stage)
+	if byTime {
+		order = def
+	}
+	if reverse {
+		order = reverseOrderBy(order)
+	}
+	plan.window.caps = append(plan.window.caps, windowCap{
+		at: ctx.CmdIndex, orderBy: order, limit: fmt.Sprintf("LIMIT %d", n),
+		sort: sort, sorts: len(stage.Layer.OrderBy), byTime: byTime,
+	})
+	plan.rowLimitByCommand = true
+	return true
+}
+
+// scoredSort is the sort a cap on scored rows follows: one written since the
+// previous cap, else the one that cap followed.
+func scoredSort(plan *QueryPlan, stage *QueryStage) []OrderTerm {
+	order := stage.Layer.OrderBy
+	if len(plan.window.caps) == 0 {
+		return order
+	}
+	last := plan.window.caps[len(plan.window.caps)-1]
+	if len(order) > last.sorts {
+		return order[last.sorts:]
+	}
+	return last.sort
 }
 
 // onScan reports whether the running command reads the raw scan: no stage or
