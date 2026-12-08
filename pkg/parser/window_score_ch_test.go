@@ -1,10 +1,12 @@
 package parser_test
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -49,8 +51,53 @@ var windowScoreCases = []struct {
 		[]string{"100\t1"}},
 	{`* | outlier(bytes) | z := _modified_z * 2 | sort(z, desc)`, []string{"_mz_val", "z"},
 		[]string{"100\t130.853", "4\t1.349", "3\t0", "2\t-1.349", "1\t-2.698"}},
+	{`* | outlier(bytes) | sort(_modified_z, desc) | head(2)`, []string{"_mz_val", "_modified_z"},
+		[]string{"100\t65.4265", "4\t0.6745"}},
+	{`* | outlier(bytes) | head(2)`, []string{"_mz_val", "_modified_z"},
+		[]string{"1\t-1.349", "2\t-0.6745"}},
+	{`* | outlier(bytes) | tail(1)`, []string{"_mz_val", "_modified_z"},
+		[]string{"100\t65.4265"}},
+	{`* | outlier(bytes) | limit(2)`, []string{"_mz_val", "_modified_z"},
+		[]string{"100\t65.4265", "4\t0.6745"}},
+	{`* | outlier(bytes) | head(4) | tail(1)`, []string{"_mz_val", "_modified_z"},
+		[]string{"4\t0.6745"}},
+	{`* | outlier(bytes) | _modified_z > 0 | head(1)`, []string{"_mz_val", "_modified_z"},
+		[]string{"4\t0.6745"}},
+	{`* | outlier(bytes) | head(2) | _modified_z > -1`, []string{"_mz_val", "_modified_z"},
+		[]string{"2\t-0.6745"}},
+	{`* | outlier(bytes) | head(3) | user=bob`, []string{"_mz_val", "_modified_z"},
+		[]string{"3\t0"}},
+	{`* | outlier(bytes) | head(2) | sort(_modified_z, desc)`, []string{"_mz_val", "_modified_z"},
+		[]string{"2\t-0.6745", "1\t-1.349"}},
+	{`* | outlier(bytes) | sort(_modified_z, desc) | head(4) | tail(1)`, []string{"_mz_val", "_modified_z"},
+		[]string{"2\t-0.6745"}},
+	{`* | outlier(bytes) | head(2) | histogram(bytes, buckets=1)`, []string{"_bin_count"},
+		[]string{"2"}},
+	{`* | outlier(bytes) | sort(_modified_z, desc) | head(2) | histogram(bytes, buckets=1)`, []string{"_bin_count"},
+		[]string{"2"}},
+	{`* | outlier(bytes) | head(5) | x := 2 * 1`, []string{"x"},
+		[]string{"2", "2", "2", "2", "2"}},
+	{`* | groupby(user, function=sum(bytes)) | outlier(_sum) | sort(user) | sort(_sum) | head(5) | sort(user)`, []string{"user"},
+		[]string{"alice", "bob", "carol"}},
+	{`* | groupby(user) | outlier(_count) | sort(user) | head(2) | tail(1)`, []string{"user"},
+		[]string{"bob"}},
+	{`* | groupby(user, function=sum(bytes)) | outlier(_sum) | sort(_sum, desc) | head(2) | _modified_z > -1`, []string{"user", "_modified_z"},
+		[]string{"carol\t15.6821", "bob\t0"}},
+	{`* | join(user) { * | groupby(user) } | outlier(bytes) | _join__count = 2 | head(5)`, []string{"_mz_val", "_modified_z"},
+		[]string{"1\t-1.349", "2\t-0.6745", "3\t0"}},
+	// A cap selects from the rows the query without it scores: here the newest 3.
+	{`* | outlier(bytes) | head(1)`, []string{"_mz_val", "_modified_z"},
+		[]string{"3\t-0.6745"}},
+	{`* | groupby(user, function=sum(bytes)) | outlier(_sum) | sort(_modified_z, desc) | head(1)`, []string{"user", "_modified_z"},
+		[]string{"carol\t15.6821"}},
 	{`* | groupby(user, function=count()) | outlier(_count) | z := _modified_z * 2`, []string{"user", "z"},
 		[]string{"alice\t0", "bob\t0", "carol\t0"}},
+}
+
+// windowScoreMaxRows overrides MaxRows (100) for a case.
+var windowScoreMaxRows = map[string]int{
+	"* | outlier(bytes) | head(1)": 3,
+	"* | join(user) { * | groupby(user) } | outlier(bytes) | _join__count = 2 | head(5)": 3,
 }
 
 // TestAssignmentsAfterWindowScoreExecute runs assignments that read a window
@@ -66,8 +113,8 @@ func TestAssignmentsAfterWindowScoreExecute(t *testing.T) {
 	}
 	script.WriteString("INSERT INTO logs (timestamp, log_id, fields, fractal_id) VALUES " + strings.Join(rows, ", ") + ";\n")
 	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	opts := parser.QueryOptions{StartTime: start, EndTime: start.Add(30 * 24 * time.Hour), MaxRows: 100, FractalID: "f1"}
 	for i, c := range windowScoreCases {
+		opts := parser.QueryOptions{StartTime: start, EndTime: start.Add(30 * 24 * time.Hour), MaxRows: cmp.Or(windowScoreMaxRows[c.query], 100), FractalID: "f1"}
 		pl, err := parser.ParseQuery(c.query)
 		if err != nil {
 			t.Fatalf("%s: %v", c.query, err)
@@ -105,8 +152,8 @@ func TestAssignmentsAfterWindowScoreExecute(t *testing.T) {
 	}
 	for i, c := range windowScoreCases {
 		rows, want := got[i], c.want
-		// A sorted query is checked in its order.
-		if !strings.Contains(c.query, "sort(") {
+		// A sorted or capped query is checked in its order.
+		if !regexp.MustCompile(`\b(sort|head|tail|limit)\(`).MatchString(c.query) {
 			rows, want = slices.Sorted(slices.Values(rows)), slices.Sorted(slices.Values(want))
 		}
 		if !slices.Equal(rows, want) {

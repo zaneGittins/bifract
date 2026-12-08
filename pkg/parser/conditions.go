@@ -543,6 +543,15 @@ func materializeConditions(registry *FieldRegistry, plan *QueryPlan) {
 		materializePostJoin(postJoin, registry, plan)
 		deferred = outer
 	}
+	// A filter before a cap on the scored rows selects the rows it caps.
+	for i := range plan.window.caps {
+		c := &plan.window.caps[i]
+		under := slices.DeleteFunc(slices.Clone(deferred), func(d Condition) bool { return d.at.Cmd > c.at })
+		deferred = slices.DeleteFunc(deferred, func(d Condition) bool { return d.at.Cmd <= c.at })
+		if clause := materializeCondGroup(under, registry, plan.deferredScope(), false); !clause.empty() {
+			c.where = append(c.where, clause)
+		}
+	}
 	if clause := materializeCondGroup(deferred, registry, plan.deferredScope(), false); !clause.empty() {
 		plan.deferred.where = append(plan.deferred.where, clause)
 	}

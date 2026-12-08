@@ -1110,8 +1110,10 @@ func (q *plannedQuery) finalize() (*TranslationResult, error) {
 	if err := q.assembleSelects(active); err != nil {
 		return nil, err
 	}
+	sortedAfterCaps := plan.window.sortedAfterCaps(active)
 	defaultTimeOrder := q.orderAndLimit(active)
 	deferOutOfScopeOrderBy(q.ctx, plan, active)
+	plan.orderScoredCaps(sortedAfterCaps, stageOutputs(active)["timestamp"])
 	// Export the source columns those deferred expressions reference.
 	if err := plan.exportDeferredColumns(); err != nil {
 		return nil, err
@@ -1315,6 +1317,9 @@ func (q *plannedQuery) wrapLayers(fieldOrder []string) []string {
 			}
 			plan.window.layers = append(plan.window.layers, QueryLayer{Selects: []SelectExpr{{Expr: "*"}, s}})
 			fieldOrder = append(fieldOrder, s.Name())
+		}
+		for _, c := range plan.window.caps {
+			plan.window.layers = append(plan.window.layers, QueryLayer{Where: c.where, OrderBy: c.orderBy, Limit: c.limit})
 		}
 	}
 	if plan.histogram.buckets > 0 {
@@ -1695,7 +1700,7 @@ func deferOutOfScopeOrderBy(ctx *CommandContext, plan *QueryPlan, source *QueryS
 		}
 	}
 
-	liftLimit := len(deferredOrder) > 0 || (hasJoinWrap && len(plan.deferred.where) > 0)
+	liftLimit := len(deferredOrder) > 0 || (hasJoinWrap && (len(plan.deferred.where) > 0 || plan.window.capsFilter()))
 	// Without a key prefilter the scan would cap rows the inner join then drops.
 	liftLimit = liftLimit || (plan.innerJoinWrap() && plan.joinPrefilter(source, ctx.Opts).empty())
 	if liftLimit && hasJoinWrap {
@@ -1726,6 +1731,53 @@ func deferOutOfScopeOrderBy(ctx *CommandContext, plan *QueryPlan, source *QueryS
 		plan.deferred.orderBy = append(plan.deferred.orderBy, deferredOrder...)
 		plan.deferred.limit = source.Layer.Limit
 		source.Layer.Limit = ""
+	}
+}
+
+// sortedAfterCaps returns the sort written after the last cap on scored rows.
+func (w *windowPlan) sortedAfterCaps(active *QueryStage) []OrderTerm {
+	if len(w.caps) == 0 {
+		return nil
+	}
+	return slices.Clone(active.Layer.OrderBy[w.caps[len(w.caps)-1].sorts:])
+}
+
+// capsFilter reports whether a filter runs under a cap on scored rows.
+func (w *windowPlan) capsFilter() bool {
+	return slices.ContainsFunc(w.caps, func(c windowCap) bool { return len(c.where) > 0 })
+}
+
+// orderScoredCaps scopes the caps' ordering above the window and shows the rows
+// in the last cap's order, unless a sort after it asks for another. The rows
+// scored are the ones the query without the caps scores.
+func (p *QueryPlan) orderScoredCaps(sortedAfter []OrderTerm, hasTime bool) {
+	if len(p.window.caps) == 0 {
+		return
+	}
+	for i, c := range p.window.caps {
+		if c.byTime && !hasTime {
+			// These rows carry no time to order by.
+			p.window.caps[i].orderBy = nil
+		}
+	}
+	scoped := func(order []OrderTerm) []OrderTerm {
+		out := make([]OrderTerm, len(order))
+		for i, ob := range order {
+			out[i] = scopeOrderByExpr(ob, p.deferredScope())
+		}
+		return out
+	}
+	for i := range p.window.caps {
+		p.window.caps[i].orderBy = scoped(p.window.caps[i].orderBy)
+	}
+	// A chart replaces the rows, so they have no order to show.
+	if p.histogram.buckets > 0 || len(p.chart.layers) > 0 {
+		p.deferred.orderBy = nil
+		return
+	}
+	p.deferred.orderBy = p.window.caps[len(p.window.caps)-1].orderBy
+	if len(sortedAfter) > 0 {
+		p.deferred.orderBy = scoped(sortedAfter)
 	}
 }
 
@@ -1947,6 +1999,10 @@ func computeFieldOrder(selects []SelectExpr, deferredAssignments []deferredAssig
 func capsAggregatedRows(cmd CommandNode, ctx *CommandContext) bool {
 	switch canonicalCommandName(cmd.Name) {
 	case "head", "tail", "limit", "dedup":
+		// A cap on scored rows runs above the window, not in a stage.
+		if caps := ctx.Plan.window.caps; len(caps) > 0 && caps[len(caps)-1].at == ctx.CmdIndex {
+			return false
+		}
 		return !onScan(ctx) && isAggregatedStage(ctx.Plan, ctx.Plan.CurrentStage())
 	}
 	return false
