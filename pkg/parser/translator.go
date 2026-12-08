@@ -490,7 +490,12 @@ func (q *plannedQuery) applyAssignment(assignment AssignmentNode, at position) e
 	// Past the aggregation every assignment is its own stage, so what ran before it
 	// keeps the value it replaces.
 	if hasAggregation && at.Cmd > q.firstAgg {
-		return applyAssignmentStage(ctx, assignment)
+		if !ctx.Plan.scoresLogRows(at.Cmd) || hasWindowField(assignment.Expr, registry) {
+			return applyAssignmentStage(ctx, assignment)
+		}
+		// A window score keeps the log rows, so an assignment after it that does
+		// not read the score is computed on them, as with no aggregation.
+		hasAggregation = false
 	}
 	// A reassignment replaces the earlier column; filters before it already folded
 	// the earlier expression in.
