@@ -92,11 +92,27 @@ var windowScoreCases = []struct {
 		[]string{"carol\t15.6821"}},
 	{`* | groupby(user, function=count()) | outlier(_count) | z := _modified_z * 2`, []string{"user", "z"},
 		[]string{"alice\t0", "bob\t0", "carol\t0"}},
+	// An assignment that does not read the score is computed on the log rows, so
+	// each keeps its identity and the newest rows are the ones scored.
+	{`* | outlier(bytes) | x := 2 * 1`, []string{"log_id", "timestamp", "x"},
+		[]string{"r1\t2026-03-04 10:00:00.000\t2", "r2\t2026-03-04 10:01:00.000\t2", "r3\t2026-03-04 10:02:00.000\t2",
+			"r4\t2026-03-04 10:03:00.000\t2", "r5\t2026-03-04 10:04:00.000\t2"}},
+	{`* | outlier(bytes) | x := len(user)`, []string{"log_id", "_modified_z", "x"},
+		[]string{"r3\t-0.6745\t3", "r4\t0\t3", "r5\t64.752\t5"}},
+	{`* | outlier(bytes) | x := len(user) | x > 3`, []string{"log_id", "_modified_z"},
+		[]string{"r1\t-1.349", "r2\t-0.6745", "r5\t65.4265"}},
+	{`* | outlier(bytes) | x := len(user) | x := x + 1`, []string{"log_id", "x"},
+		[]string{"r1\t6", "r2\t6", "r3\t4", "r4\t4", "r5\t6"}},
+	{`* | outlier(bytes) | x := len(user) | table(x, log_id, _modified_z)`, []string{"log_id", "x", "_modified_z"},
+		[]string{"r1\t5\t-1.349", "r2\t5\t-0.6745", "r3\t3\t0", "r4\t3\t0.6745", "r5\t5\t65.4265"}},
+	{`* | join(user) { * | groupby(user) } | outlier(bytes) | x := _join__count * 2`, []string{"log_id", "x"},
+		[]string{"r1\t4", "r2\t4", "r3\t4", "r4\t4", "r5\t2"}},
 }
 
 // windowScoreMaxRows overrides MaxRows (100) for a case.
 var windowScoreMaxRows = map[string]int{
-	"* | outlier(bytes) | head(1)": 3,
+	"* | outlier(bytes) | head(1)":        3,
+	"* | outlier(bytes) | x := len(user)": 3,
 	"* | join(user) { * | groupby(user) } | outlier(bytes) | _join__count = 2 | head(5)": 3,
 }
 

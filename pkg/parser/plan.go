@@ -594,6 +594,13 @@ func (p *QueryPlan) afterRowKeeping(n int) bool {
 	return at >= 0 && commandScoresAgainstAllRows(p.pos.commands[at].Name)
 }
 
+// scoresLogRows reports whether the only aggregating command among the first n
+// is a window score, so the rows after it are still the log rows.
+func (p *QueryPlan) scoresLogRows(n int) bool {
+	at := lastAggregatingCommandIndex(p.pos.commands, n)
+	return at >= 0 && at == p.pos.firstAgg && commandScoresAgainstAllRows(p.pos.commands[at].Name)
+}
+
 // capStageAt returns the stage wrapping the last cap on aggregated rows before the
 // first n commands, or -1 when none precedes.
 func (p *QueryPlan) capStageAt(n int) int {
