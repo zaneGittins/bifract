@@ -26,6 +26,17 @@ Keep only rows found in the lookup:
 
 Including the key column itself reports membership: it holds the field value on a hit and is empty on a miss.
 
+### Keep the rows a lookup does not hold
+
+Written as a condition, `match()` tests whether the lookup holds a row's value and adds no columns. Negate it to keep the rest, including rows without the field:
+
+```
+* | NOT match(dict="allowlist", field=src_ip, column=ip)
+* | NOT match(dict="allowlist", field=src_ip, column=ip) OR user="admin"
+```
+
+`include=` and `require=` do not apply to the condition form.
+
 ### Lookup kinds
 
 A lookup's kind is chosen when it is created and decides how keys are compared. The query is written the same way for all three.

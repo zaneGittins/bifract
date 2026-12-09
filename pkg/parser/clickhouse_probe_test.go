@@ -169,6 +169,7 @@ func probeGrid() []string {
 		`k = "x"`, `k != "x"`, `k = *`, `k > 1`, `k =~ "x"`, `lower(k) = "x"`, `NOT k = "x" OR a = "1"`,
 		`in(k, values=["x"])`, `in("k", values=["x"])`, `cidr(k, "10.0.0.0/8")`, `cidr("k", "10.0.0.0/8")`,
 		`match(dict="d", field=k, column="c", include=[c], strict=true)`,
+		`NOT match(dict="d", field=k, column="c")`, `NOT match(dict="d", field=k, column="c") OR a = "1"`,
 		"sort(k)", "dedup(k)", "dedup(k) | head(5)", "groupby(k)", "groupby(k) | _count > 1", "groupby(user)",
 		"groupby(k) | max(_count) | table(_max)", "groupby(k) | mad(_count) | _mad > 1", "groupby(k) | count() | sort(count)",
 		"groupby(k) | head(3) | max(_count)", "groupby(k) | n := _count * 2 | max(n)",

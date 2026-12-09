@@ -358,19 +358,20 @@ var bqlFunctionDocs = []FunctionDoc{
 	{
 		Name:        "match",
 		Category:    "Enrichment",
-		Description: "Enriches log events by looking up values in a dictionary. Adds the specified columns from the dictionary to each log row. With require=true, only rows that have a matching key in the dictionary are returned.",
+		Description: "Enriches log events by looking up values in a dictionary. Adds the specified columns from the dictionary to each log row. With require=true, only rows that have a matching key in the dictionary are returned. Written as a condition (NOT match(...), or an operand of AND/OR) it tests whether the dictionary holds the value and adds no columns, so it takes no include= or require=; NOT keeps the rows the dictionary does not hold, including rows without the field.",
 		Syntax:      `| match(dict="name", field=logfield, column=keycolumn, include=[col1,col2], require=false)`,
 		Parameters: []Param{
 			{Name: "dict", Type: "string", Required: true, Description: "Name of the dictionary defined in the fractal"},
 			{Name: "field", Type: "string", Required: true, Description: "Log field whose value is used as the lookup key"},
 			{Name: "column", Type: "string", Required: true, Description: "Primary key column in the dictionary (documents intent; implicit in the lookup)"},
-			{Name: "include", Type: "array", Required: true, Description: "Comma-separated list of dictionary columns to add to each row"},
+			{Name: "include", Type: "array", Required: true, Description: "Comma-separated list of dictionary columns to add to each row. Not taken by the condition form"},
 			{Name: "require", Type: "bool", Required: false, Description: "When true, only rows with a matching key in the dictionary are returned (default: false)"},
 		},
 		Examples: []string{
 			`| match(dict="threat_intel", field=src_ip, column=ip, include=[threat_score,category], require=false)`,
 			`| match(dict="users", field=user_id, column=id, include=[username,department], require=true)`,
 			`| match(dict="geo", field=ip, column=ip, include=[country,city])`,
+			`| NOT match(dict="allowlist", field=src_ip, column=ip)`,
 		},
 	},
 	{
