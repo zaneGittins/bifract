@@ -24,6 +24,14 @@ const RailPanel = {
             btn.addEventListener('click', () => this.select(btn.dataset.railTab));
         });
 
+        PanelResize.bind(document.getElementById('fieldsRailResize'), {
+            edge: 'right', min: 220, max: () => Math.min(720, window.innerWidth * 0.45),
+            storageKey: 'bifract.fieldsRailWidth', label: 'Resize fields panel',
+            get: () => parseFloat(rail.style.getPropertyValue('--fields-rail-width')) || 300,
+            set: (w) => rail.style.setProperty('--fields-rail-width', w + 'px'),
+            clear: () => rail.style.removeProperty('--fields-rail-width'),
+        });
+
         const closeBtn = document.getElementById('fieldsRailClose');
         if (closeBtn) closeBtn.addEventListener('click', () => this.close());
 

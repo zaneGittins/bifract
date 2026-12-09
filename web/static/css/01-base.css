@@ -2633,6 +2633,49 @@ body.col-reordering * {
     font-weight: 500;
 }
 
+/* Side panel splitter (PanelResize): a wide hit area on the panel's edge with a
+   thin line that lights up on hover, focus and drag. */
+.panel-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    z-index: 10;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+}
+
+.panel-resizer[data-edge="left"] { left: 0; }
+.panel-resizer[data-edge="right"] { right: 0; }
+
+.panel-resizer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: transparent;
+    transition: background 0.15s ease;
+}
+
+.panel-resizer[data-edge="left"]::after { left: 0; }
+.panel-resizer[data-edge="right"]::after { right: 0; }
+
+.panel-resizer:hover::after,
+.panel-resizer:focus-visible::after,
+.panel-resizer.dragging::after {
+    background: var(--accent-primary);
+}
+
+/* Widths follow the pointer, never ease after it. */
+body.panel-resizing,
+body.panel-resizing * {
+    cursor: col-resize !important;
+    user-select: none !important;
+    transition: none !important;
+}
+
 /* Scrollbar Styling */
 ::-webkit-scrollbar {
     width: 8px;

@@ -78,7 +78,7 @@ const LogDetail = {
             name: opts.name,
             panel: panelEl,
             content: panelEl.querySelector('.panel-body'),
-            resizeHandle: panelEl.querySelector('.panel-resize-handle'),
+            resizeHandle: panelEl.querySelector('.panel-resizer'),
             levelBadge: panelEl.querySelector('.log-level-badge'),
             timestamp: panelEl.querySelector('.panel-timestamp'),
             ingest: this._ensureIngestEl(panelEl),
@@ -199,38 +199,12 @@ const LogDetail = {
     initResizeHandle(host) {
         const panel = host && host.panel;
         if (!panel) return;
-        const handle = host.resizeHandle;
-        if (!handle) return;
-
-        const saved = localStorage.getItem(host.storageKey);
-        if (saved) panel.style.setProperty('--detail-panel-width', saved + 'px');
-
-        let startX, startWidth;
-        handle.addEventListener('mousedown', (e) => {
-            e.preventDefault();
-            startX = e.clientX;
-            startWidth = panel.offsetWidth;
-            handle.classList.add('dragging');
-            document.body.style.userSelect = 'none';
-
-            const onMove = (e) => {
-                const delta = startX - e.clientX;
-                const w = Math.max(320, Math.min(window.innerWidth * 0.7, startWidth + delta));
-                panel.style.setProperty('--detail-panel-width', w + 'px');
-                panel.style.width = w + 'px';
-            };
-
-            const onUp = () => {
-                handle.classList.remove('dragging');
-                document.body.style.userSelect = '';
-                localStorage.setItem(host.storageKey, panel.offsetWidth);
-                panel.style.width = '';
-                document.removeEventListener('mousemove', onMove);
-                document.removeEventListener('mouseup', onUp);
-            };
-
-            document.addEventListener('mousemove', onMove);
-            document.addEventListener('mouseup', onUp);
+        PanelResize.bind(host.resizeHandle, {
+            edge: 'left', min: 320, max: () => window.innerWidth * 0.7, storageKey: host.storageKey,
+            label: 'Resize log detail',
+            get: () => panel.offsetWidth,
+            set: (w) => panel.style.setProperty('--detail-panel-width', w + 'px'),
+            clear: () => panel.style.removeProperty('--detail-panel-width'),
         });
     },
 

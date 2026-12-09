@@ -5,7 +5,6 @@ const AlertDetail = {
     WIDTH_KEY: 'bifract.alertPanelWidth',
     WIDTH_DEFAULT: 600,
     WIDTH_MIN: 480,
-    WIDTH_MAX: 960,
 
     _activityToken: 0,
     _keyHandler: null,
@@ -310,9 +309,13 @@ const AlertDetail = {
     width() {
         const stored = parseInt(localStorage.getItem(this.WIDTH_KEY), 10);
         if (Number.isFinite(stored)) {
-            return Math.min(this.WIDTH_MAX, Math.max(this.WIDTH_MIN, stored));
+            return Math.min(this.maxWidth(), Math.max(this.WIDTH_MIN, stored));
         }
         return this.WIDTH_DEFAULT;
+    },
+
+    maxWidth() {
+        return Math.max(this.WIDTH_MIN, Math.round(window.innerWidth * 0.85));
     },
 
     applyWidth(panel, px) {
@@ -323,26 +326,12 @@ const AlertDetail = {
     },
 
     setupResize(panel) {
-        const handle = panel?.querySelector('.alert-details-resize');
-        if (!handle || handle.dataset.bound) return;
-        handle.dataset.bound = '1';
-
-        let current = this.width();
-        const onMove = (e) => {
-            current = Math.min(this.WIDTH_MAX, Math.max(this.WIDTH_MIN, window.innerWidth - e.clientX));
-            this.applyWidth(panel, current);
-        };
-        const onUp = () => {
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup', onUp);
-            document.body.classList.remove('alert-panel-resizing');
-            localStorage.setItem(this.WIDTH_KEY, String(current));
-        };
-        handle.addEventListener('mousedown', (e) => {
-            e.preventDefault();
-            document.body.classList.add('alert-panel-resizing');
-            document.addEventListener('mousemove', onMove);
-            document.addEventListener('mouseup', onUp);
+        PanelResize.bind(panel?.querySelector('.panel-resizer'), {
+            edge: 'left', min: this.WIDTH_MIN, max: () => this.maxWidth(), storageKey: this.WIDTH_KEY,
+            label: 'Resize alert details',
+            get: () => this.width(),
+            set: (w) => this.applyWidth(panel, w),
+            clear: () => this.applyWidth(panel, this.WIDTH_DEFAULT),
         });
     },
 

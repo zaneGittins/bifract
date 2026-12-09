@@ -877,7 +877,7 @@ body.dash-resizing-se * { cursor: nwse-resize !important; user-select: none; }
 
 .nz-workbench {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+    grid-template-columns: minmax(0, 1fr) var(--nz-rail-w, minmax(0, 0.85fr));
     align-items: start;
     transition: grid-template-columns 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -907,6 +907,7 @@ body.dash-resizing-se * { cursor: nwse-resize !important; user-select: none; }
     overflow: hidden;
 }
 
+.nz-rail.nz-rail-collapsed > .panel-resizer,
 .nz-rail.nz-rail-collapsed > .nz-rail-head,
 .nz-rail.nz-rail-collapsed > .nz-io {
     display: none;
@@ -1476,6 +1477,10 @@ body.dash-resizing-se * { cursor: nwse-resize !important; user-select: none; }
     .nz-workbench,
     .nz-workbench.nz-workbench-collapsed {
         grid-template-columns: 1fr;
+    }
+
+    .nz-rail > .panel-resizer {
+        display: none;
     }
 
     .nz-rail {

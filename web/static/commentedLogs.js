@@ -37,27 +37,14 @@ const CommentedLogs = {
     },
 
     _initResizeHandle() {
-        const handle = document.getElementById('cdpResizeHandle');
         const panel = document.getElementById('commentDetailPanel');
-        if (!handle || !panel) return;
-        let startX, startW;
-        handle.addEventListener('mousedown', e => {
-            startX = e.clientX;
-            startW = panel.offsetWidth;
-            handle.classList.add('dragging');
-            const onMove = ev => {
-                const delta = startX - ev.clientX;
-                const newW = Math.max(300, Math.min(900, startW + delta));
-                panel.style.width = newW + 'px';
-                document.documentElement.style.setProperty('--detail-panel-width', newW + 'px');
-            };
-            const onUp = () => {
-                handle.classList.remove('dragging');
-                document.removeEventListener('mousemove', onMove);
-                document.removeEventListener('mouseup', onUp);
-            };
-            document.addEventListener('mousemove', onMove);
-            document.addEventListener('mouseup', onUp);
+        if (!panel) return;
+        PanelResize.bind(document.getElementById('cdpResizeHandle'), {
+            edge: 'left', min: 300, max: () => window.innerWidth * 0.7, storageKey: 'bifract.commentPanelWidth',
+            label: 'Resize comment detail',
+            get: () => panel.offsetWidth,
+            set: (w) => panel.style.setProperty('--detail-panel-width', w + 'px'),
+            clear: () => panel.style.removeProperty('--detail-panel-width'),
         });
     },
 
