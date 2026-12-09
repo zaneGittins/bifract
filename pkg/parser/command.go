@@ -72,6 +72,21 @@ func isFilterCommand(name string) bool {
 	return ok
 }
 
+// stepProjector is a predicate handler whose bare call adds columns, so a chain
+// step runs it as a projection and only NOT, AND or OR make it a condition.
+type stepProjector interface {
+	projectsAsStep()
+}
+
+// conditionInChainStep reports whether a bare call in a chain step compiles as
+// a condition rather than running as a command.
+func conditionInChainStep(name string) bool {
+	if _, ok := getCommandHandler(name).(stepProjector); ok {
+		return false
+	}
+	return isPredicateCommand(name)
+}
+
 // negatingHandler is a predicate handler that applies cmd.Negate itself, to a
 // canonical negative form such as NOT IN.
 type negatingHandler interface {

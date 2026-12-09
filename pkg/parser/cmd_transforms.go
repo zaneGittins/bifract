@@ -1334,6 +1334,36 @@ func (h *matchHandler) Execute(cmd CommandNode, ctx *CommandContext) error {
 	return nil
 }
 
+// predicate compiles match() used as a row condition: the lookup holds the row's
+// value, exactly the rows require=true keeps. NOT around it keeps the rest.
+func (h *matchHandler) predicate(cmd CommandNode, ctx *CommandContext) (predicate, error) {
+	b, err := BindCommand(cmd)
+	if err != nil {
+		return predicate{}, err
+	}
+	for _, name := range []string{"include", "require", "strict"} {
+		if b.Has(name) {
+			return predicate{}, fmt.Errorf("match() as a condition only tests whether the lookup holds the value, so %s= has no effect; drop it", name)
+		}
+	}
+	fieldArg, _ := b.First("field")
+	if ctx.Opts.Dictionaries == nil {
+		return predicate{}, fmt.Errorf("match() is not available here: this context has no dictionaries")
+	}
+	lk, err := resolveLookup(b.Str("dict", ""), b.Str("column", ""), ctx.Opts)
+	if err != nil {
+		return predicate{}, err
+	}
+	if lk.prefilter != "" {
+		ctx.Registry.Foreign(lk.dict)
+	}
+	return atom(lk.membership(lk.probe(matchFieldRef(fieldArg, ctx.Registry)))), nil
+}
+
+// projectsAsStep keeps a bare match() in a chain step a projection the step's own
+// conditions read, as documented, rather than a membership test.
+func (h *matchHandler) projectsAsStep() {}
+
 // lookupIPHandler handles lookupIP(field=src_ip, include=[country,city,asn,as_org])
 // Enriches logs with GeoIP and ASN data from MaxMind GeoLite2 dictionaries.
 type lookupIPHandler struct{}
@@ -1525,7 +1555,8 @@ func init() {
 		ParamSpec{Name: "dict", Kind: ParamLiteral, Required: true},
 		ParamSpec{Name: "field", Kind: ParamField, Required: true},
 		ParamSpec{Name: "column", Kind: ParamLiteral, Required: true},
-		ParamSpec{Name: "include", Kind: ParamList, Required: true},
+		// The step form requires include=; the condition form takes none.
+		ParamSpec{Name: "include", Kind: ParamList},
 		namedLit("require"), namedLit("strict"),
 	}})
 	registerSpec(&CommandSpec{Name: "lookupip", Params: []ParamSpec{
