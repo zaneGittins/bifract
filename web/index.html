@@ -1499,6 +1499,7 @@
                         </div>
 
                         <aside class="nz-rail" id="normalizerRail">
+                            <div class="panel-resizer" id="normalizerRailResize"></div>
                             <div class="nz-rail-strip">
                                 <button class="nz-rail-toggle" onclick="Normalizers.toggleRail()" title="Expand preview" aria-label="Expand preview">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -1727,6 +1728,7 @@
         <div class="search-results-split">
         <!-- Fields rail (left, push layout) -->
         <aside id="fieldsRail" class="fields-rail">
+            <div class="panel-resizer" id="fieldsRailResize"></div>
             <div class="fr-header">
                 <div class="fr-tabs" role="tablist">
                     <button class="fr-tab active" data-rail-tab="fields" role="tab">Fields</button>
@@ -1921,7 +1923,7 @@
 
         <!-- Unified Log Detail Panel (right, push layout) -->
         <div id="logDetailPanel" class="log-detail-panel">
-            <div class="panel-resize-handle"></div>
+            <div class="panel-resizer"></div>
             <div class="panel-header">
                 <div class="panel-header-context">
                     <span id="panelLevelBadge" class="log-level-badge"></span>
@@ -1998,7 +2000,7 @@
 
                 <!-- Comment Detail Panel (push layout, mirrors log detail panel) -->
                 <div id="commentDetailPanel" class="comment-detail-panel">
-                    <div class="panel-resize-handle" id="cdpResizeHandle"></div>
+                    <div class="panel-resizer" id="cdpResizeHandle"></div>
                     <div class="panel-header">
                         <div class="panel-header-context">
                             <span id="cdpLevelBadge" class="log-level-badge"></span>
@@ -2591,7 +2593,7 @@
 
                     <!-- Feed Alert Details Panel (slides in from right) -->
                     <div id="feedAlertDetailsPanel" class="alert-details-panel">
-                        <div class="alert-details-resize" title="Drag to resize"></div>
+                        <div class="panel-resizer"></div>
                         <div class="alert-details-header">
                             <h3 id="feedAlertDetailsTitle">Alert details</h3>
                             <span class="alert-details-navhint" title="Move between alerts">
@@ -2831,7 +2833,7 @@
 
                             <!-- Log Detail Panel (push layout, scoped to Recall) -->
                             <div id="recallLogDetailPanel" class="log-detail-panel">
-                                <div class="panel-resize-handle"></div>
+                                <div class="panel-resizer"></div>
                                 <div class="panel-header">
                                     <div class="panel-header-context">
                                         <span class="log-level-badge"></span>
@@ -3332,7 +3334,7 @@
                     </section>
 
                     <div id="alertLogDetailPanel" class="log-detail-panel">
-                        <div class="panel-resize-handle"></div>
+                        <div class="panel-resizer"></div>
                         <div class="panel-header">
                             <div class="panel-header-context">
                                 <span class="log-level-badge"></span>
@@ -3358,7 +3360,7 @@
 
                 <!-- The definition rail: always visible, nothing collapsed -->
                 <div id="alertConfigPanel" class="alert-panel ae-rail">
-                    <div class="alert-panel-resize-handle" id="alertPanelResizeHandle"></div>
+                    <div class="panel-resizer" id="alertPanelResizeHandle"></div>
                     <div class="alert-panel-content">
 
                         <div class="ae-sec">
@@ -4265,6 +4267,7 @@ throttleTimeSeconds: 3600"></textarea>
     <script src="/static/fractalListing.js"></script>
     <script src="/static/timezone.js"></script>
     <script src="/static/utils.js"></script>
+    <script src="/static/panelResize.js"></script>
     <script src="/static/factChips.js"></script>
     <script src="/static/pgraphView.js"></script>
     <script src="/static/sidebar.js"></script>

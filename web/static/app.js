@@ -496,34 +496,11 @@ const App = {
             sync();
         }
 
-        if (!handle || !cssVar || handle.dataset.railBound) return;
-        handle.dataset.railBound = '1';
-
-        const apply = (w) => body.style.setProperty(cssVar, Math.round(w) + 'px');
-        const saved = storageKey ? parseFloat(localStorage.getItem(storageKey)) : NaN;
-        if (Number.isFinite(saved)) apply(saved);
-
-        let startX = 0, startWidth = 0;
-        const onMove = (e) => apply(Math.max(min, Math.min(window.innerWidth * maxFraction, startWidth + (startX - e.clientX))));
-        const onUp = () => {
-            handle.classList.remove('dragging');
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup', onUp);
-            document.body.style.cursor = '';
-            document.body.style.userSelect = '';
-            const width = parseFloat(body.style.getPropertyValue(cssVar));
-            if (storageKey && Number.isFinite(width)) localStorage.setItem(storageKey, width);
-        };
-
-        handle.addEventListener('mousedown', (e) => {
-            e.preventDefault();
-            startX = e.clientX;
-            startWidth = handle.parentElement ? handle.parentElement.offsetWidth : min;
-            handle.classList.add('dragging');
-            document.body.style.cursor = 'col-resize';
-            document.body.style.userSelect = 'none';
-            document.addEventListener('mousemove', onMove);
-            document.addEventListener('mouseup', onUp);
+        if (!handle || !cssVar) return;
+        PanelResize.bind(handle, {
+            edge: 'left', min, max: () => window.innerWidth * maxFraction, storageKey,
+            set: (w) => body.style.setProperty(cssVar, w + 'px'),
+            clear: () => body.style.removeProperty(cssVar),
         });
     },
 

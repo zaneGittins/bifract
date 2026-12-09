@@ -887,7 +887,7 @@ const AnalyticsModels = {
         </div>
         <div class="mv-drawer" id="modelsRowDrawer" hidden></div>
         <aside class="mv-rail" id="modelsRail">
-            <div class="mv-rail-handle" id="modelsRailHandle" title="Drag to resize"></div>
+            <div class="panel-resizer" id="modelsRailHandle"></div>
             <div class="mv-rail-content" id="modelsRailContent"></div>
         </aside>
     </div>
@@ -2323,7 +2323,7 @@ ${m.description ? `<div class="me-sec">
                 </section>
 
                 <div id="modelLogDetailPanel" class="log-detail-panel">
-                    <div class="panel-resize-handle"></div>
+                    <div class="panel-resizer"></div>
                     <div class="panel-header">
                         <div class="panel-header-context">
                             <span class="log-level-badge"></span>
@@ -2348,7 +2348,7 @@ ${m.description ? `<div class="me-sec">
         </div>
 
         <div class="me-rail" id="modelRail">
-            <div class="me-rail-handle" id="modelRailHandle" title="Drag to resize"></div>
+            <div class="panel-resizer" id="modelRailHandle"></div>
             <div class="me-rail-content">
                 <div class="me-sec">
                     <div class="me-sec-label">Type</div>

@@ -51,6 +51,17 @@ const Normalizers = {
         if (createBtn) {
             createBtn.addEventListener('click', () => this.openCreateForm());
         }
+        const wb = document.getElementById('normalizerWorkbench');
+        const rail = document.getElementById('normalizerRail');
+        if (wb && rail) {
+            PanelResize.bind(document.getElementById('normalizerRailResize'), {
+                edge: 'left', min: 320, max: () => window.innerWidth * 0.65,
+                storageKey: 'bifract.normalizerPreviewWidth', label: 'Resize preview',
+                get: () => parseFloat(wb.style.getPropertyValue('--nz-rail-w')) || rail.offsetWidth,
+                set: (w) => wb.style.setProperty('--nz-rail-w', w + 'px'),
+                clear: () => wb.style.removeProperty('--nz-rail-w'),
+            });
+        }
     },
 
     show(subPath = '') {

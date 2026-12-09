@@ -520,7 +520,7 @@ const Alerts = {
 
             <!-- Alert Details Panel -->
             <div id="alertDetailsPanel" class="alert-details-panel">
-                <div class="alert-details-resize" title="Drag to resize"></div>
+                <div class="panel-resizer"></div>
                 <div class="alert-details-header">
                     <h3 id="alertDetailsTitle">Alert details</h3>
                     <span class="alert-details-navhint" title="Move between alerts">
