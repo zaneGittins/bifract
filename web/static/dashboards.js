@@ -1602,7 +1602,7 @@ const Dashboards = {
             <div style="display:flex;flex-direction:column;height:100%;padding:8px;box-sizing:border-box;gap:6px;">
                 <input type="text" id="wie-title-${widgetId}" class="form-input" value="${Utils.escapeHtml(widget.title || '')}" placeholder="Widget title" style="flex-shrink:0;font-size:0.8rem;padding:5px 8px;">
                 <div style="flex:1;position:relative;min-height:60px;">
-                    <div id="${hid}" class="query-highlight" style="position:absolute;top:0;left:0;width:100%;height:100%;padding:8px;border:1px solid transparent;border-radius:4px;background:transparent;font-family:var(--font-mono);font-size:0.8rem;line-height:1.5;white-space:pre-wrap;word-wrap:break-word;overflow:hidden;pointer-events:none;z-index:1;box-sizing:border-box;"></div>
+                    <div id="${hid}" class="query-highlight" style="position:absolute;top:0;left:0;width:100%;height:100%;padding:8px;border:1px solid transparent;border-radius:4px;background:transparent;font-family:var(--font-mono);font-size:0.8rem;line-height:1.5;overflow:hidden;pointer-events:none;z-index:1;box-sizing:border-box;"></div>
                     <textarea id="${tid}" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" style="position:absolute;top:0;left:0;width:100%;height:100%;padding:8px;border:1px solid var(--border-color);border-radius:4px;background:transparent;color:transparent;caret-color:var(--text-primary);font-family:var(--font-mono);font-size:0.8rem;line-height:1.5;resize:none;box-sizing:border-box;z-index:2;outline:none;">${Utils.escapeHtml(widget.query_content || '')}</textarea>
                 </div>
                 <div style="display:flex;justify-content:flex-end;gap:6px;flex-shrink:0;">

@@ -1081,11 +1081,20 @@ body {
     border: none;
     border-radius: 4px;
     pointer-events: none;
-    white-space: pre-wrap;
     overflow: hidden;
     z-index: 1;
     margin: 0;
     box-sizing: border-box;
+}
+
+/* The highlight and the textarea under it must break lines and reserve the
+   scrollbar identically, or the visible text drifts from the caret. */
+.query-highlight,
+.query-highlight + textarea {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    scrollbar-gutter: stable;
 }
 
 /* Default text color for unhighlighted content */
@@ -1148,10 +1157,10 @@ body {
     font-family: var(--font-mono);
     color: transparent;
     caret-color: var(--text-primary);
-    transition: var(--transition);
+    /* Not height: an animated height lags a drag and the overlay above it. */
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
     resize: none;
     min-height: 38px;
-    max-height: 400px;
     line-height: 1.5;
     z-index: 0;
     margin: 0;

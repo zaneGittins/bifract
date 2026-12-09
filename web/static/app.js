@@ -1189,7 +1189,8 @@ const App = {
 
 
     // Safe to call again after a view renders its own query box: a handle that is
-    // already wired is skipped rather than given a second set of listeners.
+    // already wired is skipped rather than given a second set of listeners. A
+    // dragged height is kept per editor; double-click goes back to fitting the query.
     setupQueryResizeHandles() {
         document.querySelectorAll('.query-resize-handle').forEach(handle => {
             const targetId = handle.dataset.target;
@@ -1198,20 +1199,27 @@ const App = {
             handle.dataset.bound = '1';
 
             const wrapper = textarea.closest('.query-input-wrapper');
-            const highlight = wrapper ? wrapper.querySelector('.query-highlight') : null;
+            const storageKey = 'bifract.queryEditorHeight.' + targetId;
+            const maxHeight = () => window.SyntaxHighlight ? SyntaxHighlight.maxDragHeight() : 400;
+
+            let current = textarea.offsetHeight;
+            const apply = (h) => {
+                current = h;
+                textarea.style.height = h + 'px';
+                textarea.style.minHeight = h + 'px';
+                if (wrapper) {
+                    wrapper.style.height = h + 'px';
+                    wrapper.style.minHeight = h + 'px';
+                }
+            };
+
+            const saved = parseFloat(localStorage.getItem(storageKey));
+            if (Number.isFinite(saved)) apply(Math.max(38, Math.min(maxHeight(), saved)));
 
             let startY, startHeight;
 
             const onMouseMove = (e) => {
-                const delta = e.clientY - startY;
-                const newHeight = Math.max(38, Math.min(400, startHeight + delta));
-                textarea.style.height = newHeight + 'px';
-                textarea.style.minHeight = newHeight + 'px';
-                if (wrapper) {
-                    wrapper.style.height = newHeight + 'px';
-                    wrapper.style.minHeight = newHeight + 'px';
-                }
-                if (highlight) highlight.style.minHeight = newHeight + 'px';
+                apply(Math.max(38, Math.min(maxHeight(), startHeight + e.clientY - startY)));
             };
 
             const onMouseUp = () => {
@@ -1219,8 +1227,10 @@ const App = {
                 document.removeEventListener('mouseup', onMouseUp);
                 document.body.style.cursor = '';
                 document.body.style.userSelect = '';
+                localStorage.setItem(storageKey, String(current));
             };
 
+            handle.title = 'Drag to resize, double-click to fit the query';
             handle.addEventListener('mousedown', (e) => {
                 e.preventDefault();
                 startY = e.clientY;
@@ -1229,6 +1239,15 @@ const App = {
                 document.body.style.userSelect = 'none';
                 document.addEventListener('mousemove', onMouseMove);
                 document.addEventListener('mouseup', onMouseUp);
+            });
+
+            handle.addEventListener('dblclick', () => {
+                localStorage.removeItem(storageKey);
+                textarea.style.minHeight = '';
+                if (wrapper) wrapper.style.minHeight = '';
+                const hl = window.SyntaxHighlight && SyntaxHighlight._highlightElFor(textarea);
+                if (hl && hl.id) SyntaxHighlight.syncHeight(targetId, hl.id);
+                else apply(38);
             });
         });
     },
@@ -1252,9 +1271,7 @@ const App = {
             const mirror = this._lineMirror || (this._lineMirror = (() => {
                 const el = document.createElement('div');
                 el.setAttribute('aria-hidden', 'true');
-                // pre-wrap with default (normal) overflow-wrap, matching the textarea:
-                // wraps at spaces; long unbroken tokens overflow on a single row.
-                el.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;white-space:pre-wrap;overflow-wrap:normal;word-break:normal;';
+                el.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;';
                 document.body.appendChild(el);
                 return el;
             })());
@@ -1265,7 +1282,8 @@ const App = {
                 const contentWidth = textarea.clientWidth - padL - padR;
                 // Hidden/zero-width editor: can't measure wrapping; assume 1 row.
                 if (contentWidth <= 0) return 1;
-                ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'tabSize']
+                ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'tabSize',
+                    'whiteSpace', 'overflowWrap', 'wordBreak']
                     .forEach(p => { mirror.style[p] = cs[p]; });
                 mirror.style.width = contentWidth + 'px';
                 mirror.textContent = line.length ? line : ' ';

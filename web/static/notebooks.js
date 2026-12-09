@@ -3429,7 +3429,7 @@ const Notebooks = {
                         <div class="form-group">
                             <label for="edit-content-${section.id}">BQL Query</label>
                             <div class="query-input-wrapper" style="position: relative; width: 100%;">
-                                <div id="edit-highlight-${section.id}" class="query-highlight" style="position: absolute; top: 0; left: 0; width: 100%; min-height: 200px; padding: 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; font-family: var(--font-mono); font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; overflow: hidden; pointer-events: none; z-index: 1;"></div>
+                                <div id="edit-highlight-${section.id}" class="query-highlight" style="position: absolute; top: 0; left: 0; width: 100%; min-height: 200px; padding: 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; font-family: var(--font-mono); font-size: 0.9rem; line-height: 1.5; overflow: hidden; pointer-events: none; z-index: 1;"></div>
                                 <textarea id="edit-content-${section.id}" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" style="position: relative; width: 100%; min-height: 200px; padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; background: transparent; color: transparent; caret-color: var(--text-primary); font-family: var(--font-mono); font-size: 0.9rem; line-height: 1.5; resize: vertical; z-index: 2; box-sizing: border-box;">${Utils.escapeHtml(section.content || '')}</textarea>
                             </div>
                         </div>
