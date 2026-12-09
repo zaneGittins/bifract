@@ -223,6 +223,16 @@ const SyntaxHighlight = {
         queryHighlight.scrollLeft = queryInput.scrollLeft;
     },
 
+    // A query grows its box up to maxAutoHeight, then scrolls; dragging the
+    // handle can make it taller, up to maxDragHeight.
+    maxAutoHeight() {
+        return Math.max(400, Math.round(window.innerHeight * 0.45));
+    },
+
+    maxDragHeight() {
+        return Math.max(400, Math.round(window.innerHeight * 0.8));
+    },
+
     syncHeight(inputId, highlightId) {
         const queryInput = document.getElementById(inputId || 'queryInput');
         const queryHighlight = document.getElementById(highlightId || 'queryHighlight');
@@ -241,14 +251,14 @@ const SyntaxHighlight = {
         const contentHeight = queryInput.scrollHeight + borderTop + borderBottom;
         queryInput.style.height = prevHeight;
 
-        const height = Math.max(38, Math.min(contentHeight, 400));
+        const height = Math.max(38, Math.min(contentHeight, this.maxAutoHeight()));
 
         // Respect manually dragged height (stored as minHeight by resize handle)
-        const manualMin = parseFloat(queryInput.style.minHeight) || 0;
+        const manualMin = Math.min(parseFloat(queryInput.style.minHeight) || 0, this.maxDragHeight());
         const finalHeight = Math.max(height, manualMin);
 
+        // The highlight is inset in the wrapper, so it follows the wrapper's height.
         queryInput.style.height = finalHeight + 'px';
-        queryHighlight.style.height = finalHeight + 'px';
 
         const wrapper = queryInput.parentElement;
         if (wrapper && wrapper.classList.contains('query-input-wrapper')) {
