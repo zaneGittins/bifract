@@ -248,7 +248,9 @@ const SyntaxHighlight = {
 
         const prevHeight = queryInput.style.height;
         queryInput.style.height = 'auto';
-        const contentHeight = queryInput.scrollHeight + borderTop + borderBottom;
+        // With wrapping off a horizontal scrollbar can take a row's worth of space.
+        const scrollbarX = queryInput.offsetHeight - queryInput.clientHeight - borderTop - borderBottom;
+        const contentHeight = queryInput.scrollHeight + scrollbarX + borderTop + borderBottom;
         queryInput.style.height = prevHeight;
 
         const height = Math.max(38, Math.min(contentHeight, this.maxAutoHeight()));

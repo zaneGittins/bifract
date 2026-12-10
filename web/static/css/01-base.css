@@ -1097,6 +1097,77 @@ body {
     scrollbar-gutter: stable;
 }
 
+/* Wrapping off: each line takes one row and the box scrolls sideways. */
+.query-nowrap .query-input-wrapper[data-gutter-bound] > .query-highlight,
+.query-nowrap .query-input-wrapper[data-gutter-bound] > .query-highlight + textarea {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+/* The copy and the gutter reserve the textarea's horizontal scrollbar, unseen, so
+   all three scroll down to the same last row. */
+.query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers) {
+    overflow-x: scroll;
+    overflow-y: hidden;
+}
+
+.query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers)::-webkit-scrollbar-track,
+.query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers)::-webkit-scrollbar-thumb {
+    background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    .query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers) {
+        scrollbar-color: transparent transparent;
+    }
+}
+
+/* A fold triangle in the gutter's top padding, above the first number: down while
+   long lines wrap, right once they are collapsed. Shown only while it applies. */
+.query-wrap-toggle {
+    position: absolute;
+    top: 1px;
+    left: 1px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: calc(2.5rem - 1px);
+    height: 0.625rem;
+    padding: 0 0.5rem 0 0;
+    background: var(--bg-tertiary);
+    border: none;
+    border-radius: 4px 0 0 0;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color 0.15s ease;
+}
+
+/* A taller target than the strip it is drawn in. */
+.query-wrap-toggle::before {
+    content: '';
+    position: absolute;
+    inset: -5px 0 0;
+}
+
+.query-wrap-toggle[hidden] {
+    display: none;
+}
+
+.query-wrap-toggle svg {
+    transition: transform 0.15s ease;
+}
+
+.query-wrap-toggle[aria-pressed="false"] svg {
+    transform: rotate(-90deg);
+}
+
+.query-wrap-toggle:hover,
+.query-wrap-toggle:focus-visible {
+    color: var(--accent-primary);
+    outline: none;
+}
+
 /* Default text color for unhighlighted content */
 .query-highlight .hl-default {
     color: var(--text-primary);
