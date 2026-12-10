@@ -437,6 +437,18 @@ const Utils = {
         }
     },
 
+    // Copies text from a copy button, which shows a check for a moment once it has.
+    async copyWithCheck(btn, text) {
+        if (!text || !(await this.copyText(text))) {
+            window.Toast?.error('Copy failed', 'Select the text and copy it manually');
+            return false;
+        }
+        btn.classList.add('copied');
+        clearTimeout(btn._copiedTimer);
+        btn._copiedTimer = setTimeout(() => btn.classList.remove('copied'), 1500);
+        return true;
+    },
+
     // endpoint predates the error contract.
     async errorCode(response) {
         try {
