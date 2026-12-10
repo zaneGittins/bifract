@@ -70,6 +70,12 @@ const FractalManageTab = {
             clearLogsBtn.addEventListener('click', () => this.confirmClearFractalLogs());
         }
 
+        // Copies the id as rendered, so it is always the one these settings show.
+        for (const kind of ['Fractal', 'Prism']) {
+            const btn = document.getElementById(`manage${kind}IdCopy`);
+            btn?.addEventListener('click', () =>
+                Utils.copyWithCheck(btn, document.getElementById(`manage${kind}Id`)?.textContent || ''));
+        }
     },
 
     show(subPath = '') {
@@ -110,6 +116,8 @@ const FractalManageTab = {
 
         const nameEl = document.getElementById('managePrismName');
         if (nameEl) nameEl.textContent = prism.name;
+        const idEl = document.getElementById('managePrismId');
+        if (idEl) idEl.textContent = prism.id;
         const descEl = document.getElementById('managePrismDescription');
         if (descEl) descEl.textContent = prism.description || 'None';
         const createdByEl = document.getElementById('managePrismCreatedBy');
@@ -318,6 +326,7 @@ const FractalManageTab = {
 
         // Populate basic information
         document.getElementById('manageFractalName').textContent = fractal.name;
+        document.getElementById('manageFractalId').textContent = fractal.id;
         document.getElementById('manageFractalDescription').textContent = fractal.description || 'None';
         document.getElementById('manageFractalCreatedBy').textContent = fractal.created_by;
         document.getElementById('manageFractalCreatedAt').textContent = TZ.format(fractal.created_at, 'friendly');
