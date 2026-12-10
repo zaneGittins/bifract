@@ -1097,6 +1097,71 @@ body {
     scrollbar-gutter: stable;
 }
 
+/* Wrapping off: each line takes one row and the box scrolls sideways. */
+.query-nowrap .query-input-wrapper[data-gutter-bound] > .query-highlight,
+.query-nowrap .query-input-wrapper[data-gutter-bound] > .query-highlight + textarea {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+/* The copy and the gutter reserve the textarea's horizontal scrollbar, unseen, so
+   all three scroll down to the same last row. */
+.query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers) {
+    overflow-x: scroll;
+    overflow-y: hidden;
+}
+
+.query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers)::-webkit-scrollbar-track,
+.query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers)::-webkit-scrollbar-thumb {
+    background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    .query-nowrap .query-input-wrapper[data-gutter-bound] > :is(.query-highlight, .query-line-numbers) {
+        scrollbar-color: transparent transparent;
+    }
+}
+
+/* Turns wrapping on and off; shown only while a line wraps or runs past the edge. */
+.query-wrap-toggle {
+    position: absolute;
+    top: 11px;
+    left: 2px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 19px;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 3px;
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0.8;
+    transition: color 0.15s ease, opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.query-wrap-toggle[hidden] {
+    display: none;
+}
+
+.query-wrap-toggle[aria-pressed="true"] {
+    color: var(--accent-primary);
+}
+
+.query-wrap-toggle:hover {
+    opacity: 1;
+    background: var(--bg-hover);
+}
+
+.query-wrap-toggle:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 0;
+}
+
 /* Default text color for unhighlighted content */
 .query-highlight .hl-default {
     color: var(--text-primary);

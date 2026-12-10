@@ -1229,7 +1229,22 @@ const App = {
         });
     },
 
+    // Long lines wrap unless turned off with the gutter toggle or Alt+Z, which
+    // gives each line one row. One choice for every editor, kept per browser.
+    queryWrapOn() {
+        return localStorage.getItem('bifract.queryWrap') !== 'off';
+    },
+
+    setQueryWrap(on) {
+        if (on) localStorage.removeItem('bifract.queryWrap');
+        else localStorage.setItem('bifract.queryWrap', 'off');
+        document.documentElement.classList.toggle('query-nowrap', !on);
+        document.querySelectorAll('.query-input-wrapper[data-gutter-bound] > .search-input')
+            .forEach(ta => ta.dispatchEvent(new Event('querywrapchange')));
+    },
+
     setupQueryLineNumbers() {
+        document.documentElement.classList.toggle('query-nowrap', !this.queryWrapOn());
         document.querySelectorAll('.query-input-wrapper').forEach(wrapper => {
             const textarea = wrapper.querySelector('.search-input');
             if (!textarea || wrapper.dataset.gutterBound) return;
@@ -1239,6 +1254,19 @@ const App = {
             gutter.className = 'query-line-numbers';
             gutter.textContent = '1';
             wrapper.appendChild(gutter);
+
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'query-wrap-toggle';
+            toggle.hidden = true;
+            toggle.setAttribute('aria-label', 'Wrap long lines');
+            toggle.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
+                + '<path d="M2 3.5h12M2 8h9.5a2.25 2.25 0 010 4.5H8M2 12.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
+                + '<path d="M9.5 10.5l-2 2 2 2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+            // Keep the caret in the editor.
+            toggle.addEventListener('mousedown', (e) => e.preventDefault());
+            toggle.addEventListener('click', () => this.setQueryWrap(!this.queryWrapOn()));
+            wrapper.appendChild(toggle);
 
             // Hidden mirror used to measure how many visual rows each logical line
             // occupies once wrapped, so the gutter numbers stay aligned with the
@@ -1296,6 +1324,11 @@ const App = {
                 gutter.innerHTML = rows.join('\n');
                 refreshActive();
                 gutter.scrollTop = textarea.scrollTop;
+
+                const wrapOn = this.queryWrapOn();
+                toggle.hidden = wrapOn ? rows.length === lines.length : textarea.scrollWidth <= textarea.clientWidth;
+                toggle.setAttribute('aria-pressed', String(wrapOn));
+                toggle.title = (wrapOn ? 'Collapse wrapped lines' : 'Wrap long lines') + ' (Alt+Z)';
             };
 
             textarea.addEventListener('input', update);
@@ -1306,6 +1339,21 @@ const App = {
             textarea.addEventListener('blur', () => setActive(null));
             textarea.addEventListener('scroll', () => {
                 gutter.scrollTop = textarea.scrollTop;
+            });
+            textarea.addEventListener('keydown', (e) => {
+                if (e.code === 'KeyZ' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                    e.preventDefault();
+                    this.setQueryWrap(!this.queryWrapOn());
+                }
+            });
+            textarea.addEventListener('querywrapchange', () => {
+                const hl = window.SyntaxHighlight && SyntaxHighlight._highlightElFor(textarea);
+                if (hl && hl.id && textarea.id) SyntaxHighlight.syncHeight(textarea.id, hl.id);
+                update();
+                if (hl) {
+                    hl.scrollTop = textarea.scrollTop;
+                    hl.scrollLeft = textarea.scrollLeft;
+                }
             });
             // Wrapping changes with the editor's width, which a window resize is not
             // the only cause of: dragging the definition rail resizes it too. An

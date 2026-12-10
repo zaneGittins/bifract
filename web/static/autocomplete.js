@@ -746,15 +746,13 @@ const Autocomplete = {
         const s = div.style;
         s.position = 'absolute';
         s.visibility = 'hidden';
-        s.whiteSpace = 'pre-wrap';
-        s.wordWrap = 'break-word';
         s.overflow = 'hidden';
         s.top = '0';
         s.left = '-9999px';
         const props = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
             'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
             'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight',
-            'textTransform', 'wordSpacing', 'tabSize'];
+            'textTransform', 'wordSpacing', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak', 'scrollbarGutter'];
         props.forEach(p => { s[p] = computed[p]; });
         // Match the textarea's outer box exactly so wrapping (and thus the caret's
         // line) lines up; border-box + offsetWidth avoids padding/border drift.
@@ -768,8 +766,9 @@ const Autocomplete = {
 
         const rect = textarea.getBoundingClientRect();
         const lineHeight = parseFloat(computed.lineHeight) || (parseFloat(computed.fontSize) * 1.4);
-        const top = rect.top + marker.offsetTop - textarea.scrollTop;
-        const left = rect.left + marker.offsetLeft - textarea.scrollLeft;
+        // offsetTop/Left start inside the mirror's border, so add the textarea's.
+        const top = rect.top + textarea.clientTop + marker.offsetTop - textarea.scrollTop;
+        const left = rect.left + textarea.clientLeft + marker.offsetLeft - textarea.scrollLeft;
         div.removeChild(marker);
         return { top, left, lineHeight };
     },
