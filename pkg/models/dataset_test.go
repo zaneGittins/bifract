@@ -101,11 +101,27 @@ func scriptLongConn(env *fakeEnv) {
 // runScoreWorker runs the replica's Score range worker for the test.
 func runScoreWorker(t *testing.T, env *fakeEnv) {
 	t.Helper()
+	runScoreWorkerOnce(t, env, nil)
+}
+
+// runScoreWorkerOnce starts the Score range worker once ready holds.
+func runScoreWorkerOnce(t *testing.T, env *fakeEnv, ready func() bool) {
+	t.Helper()
 	old := scoreRangeWaitPoll
 	scoreRangeWaitPoll = time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { env.mgr.RunScoreRanges(ctx); close(done) }()
+	go func() {
+		defer close(done)
+		for ready != nil && !ready() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+		env.mgr.RunScoreRanges(ctx)
+	}()
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -153,16 +169,20 @@ func TestScoreFractalWaitsOutABusySlot(t *testing.T) {
 	}
 }
 
-// A new import replaces a Score range already in progress on the model.
+// A new import replaces a Score range already queued on the model. The worker
+// starts once it has, since a worker already running may finish the old range first.
 func TestScoreFractalReplacesAJobInProgress(t *testing.T) {
 	env := newEnv(t)
-	runScoreWorker(t, env)
 	queued := time.Now().UTC().Add(-time.Hour)
 	from, to := labStart.Add(-48*time.Hour), labStart.Add(-24*time.Hour)
-	seedModel(env, ModelTypeLongConnection, ModelDefinition{}, func(r *modelRow) {
+	r := seedModel(env, ModelTypeLongConnection, ModelDefinition{}, func(r *modelRow) {
 		r.sr = srRow{status: "queued", from: &from, to: &to, queued: &queued}
 	})
 	scriptLongConn(env)
+	runScoreWorkerOnce(t, env, func() bool {
+		got, _ := env.db.get(r.id)
+		return got.sr.queued != nil && !got.sr.queued.Equal(queued)
+	})
 	if warnings := env.mgr.ScoreFractal(context.Background(), fracA, labStart, labEnd); len(warnings) != 0 {
 		t.Fatalf("warnings: %v", warnings)
 	}
