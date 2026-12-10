@@ -19,7 +19,8 @@ jobs:
     steps:
       - name: "CLA Assistant"
         if: (github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') || github.event_name == 'pull_request_target'
-        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        # v2.6.1 on Node 24: upstream is archived and runners dropped Node 20.
+        uses: zaneGittins/github-action@40f55eb97b7fbd5aeb1ba61ec2060c637a4123ee
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
