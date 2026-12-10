@@ -264,9 +264,7 @@ const APIExplorer = {
     copy(btn) {
         const text = btn?.dataset?.copy;
         if (!text) return;
-        navigator.clipboard?.writeText(text)
-            .then(() => window.Toast && Toast.success('Copied', 'Copied to the clipboard'))
-            .catch(() => window.Toast && Toast.error('Copy failed', 'Select and copy manually'));
+        Utils.copy(text, btn);
     },
 
     current() {
@@ -322,7 +320,7 @@ const APIExplorer = {
 
             <div class="api-actions">
                 <button class="btn-primary btn-sm" onclick="APIExplorer.execute()">Execute</button>
-                <button class="btn-secondary btn-sm" onclick="APIExplorer.copyCurl()">Copy as curl</button>
+                <button class="btn-secondary btn-sm" onclick="APIExplorer.copyCurl(this)">Copy as curl</button>
                 ${this.isMutating(method) ? '<span class="api-warn">Runs against this instance’s real data.</span>' : ''}
             </div>
 
@@ -476,12 +474,10 @@ const APIExplorer = {
         return parts.join(' \\\n');
     },
 
-    copyCurl() {
+    copyCurl(btn) {
         const text = this.curl();
         if (!text) return;
-        navigator.clipboard?.writeText(text)
-            .then(() => window.Toast && Toast.success('Copied', 'curl command copied'))
-            .catch(() => window.Toast && Toast.error('Copy failed', 'Select and copy manually'));
+        Utils.copy(text, btn);
     },
 };
 

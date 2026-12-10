@@ -994,6 +994,7 @@
                     } else {
                         qr.style.display = 'none';
                     }
+                    this.mfaSecret = data.data.secret;
                     document.getElementById('mfaSecret').textContent = data.data.secret;
                     document.getElementById('mfaEnrollCode').focus();
                 } catch (error) {
@@ -1010,13 +1011,11 @@
                 const btn = document.getElementById('mfaEnrollBtn');
                 const btnText = document.getElementById('mfaEnrollBtnText');
 
-                document.getElementById('mfaSecret').addEventListener('click', (e) => {
-                    navigator.clipboard?.writeText(e.target.textContent.trim());
-                });
+                const secret = document.getElementById('mfaSecret');
+                secret.addEventListener('click', () => Utils.copy(this.mfaSecret, secret));
 
-                document.getElementById('mfaCopyCodes').addEventListener('click', () => {
-                    navigator.clipboard?.writeText(this.recoveryCodes.join('\n'));
-                });
+                const copyCodes = document.getElementById('mfaCopyCodes');
+                copyCodes.addEventListener('click', () => Utils.copy(this.recoveryCodes.join('\n'), copyCodes));
 
                 document.getElementById('mfaRecoveryDoneBtn').addEventListener('click', () => {
                     this.continueAfterAuth(this.currentPassword);

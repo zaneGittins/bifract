@@ -74,7 +74,7 @@ const FractalManageTab = {
         for (const kind of ['Fractal', 'Prism']) {
             const btn = document.getElementById(`manage${kind}IdCopy`);
             btn?.addEventListener('click', () =>
-                Utils.copyWithCheck(btn, document.getElementById(`manage${kind}Id`)?.textContent || ''));
+                Utils.copy(document.getElementById(`manage${kind}Id`)?.textContent || '', btn));
         }
     },
 

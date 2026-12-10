@@ -15,7 +15,6 @@ const _icon = (markup) => {
     return t.content.firstElementChild;
 };
 const ICON_COPY = _icon('<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><rect x="5" y="2" width="8" height="10" rx="1" stroke="currentColor" stroke-width="1.3"/><path d="M3 5v8a1 1 0 001 1h6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>');
-const ICON_CHECK = _icon('<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8.5L6.5 12L13 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>');
 const ICON_CONTEXT_LINK = _icon('<svg width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="M7 13L3.5 9.5M3.5 9.5L7 6M3.5 9.5H10.5C11.6 9.5 12.5 8.6 12.5 7.5V3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>');
 
 const LogDetail = {
@@ -652,20 +651,9 @@ const LogDetail = {
 
         copyBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.copyToClipboard(copyText, copyBtn);
+            Utils.copy(copyText, copyBtn);
         });
         container.appendChild(copyBtn);
-    },
-
-    copyToClipboard(text, btn) {
-        navigator.clipboard.writeText(text).then(() => {
-            btn.classList.add('copied');
-            btn.replaceChildren(ICON_CHECK.cloneNode(true));
-            setTimeout(() => {
-                btn.classList.remove('copied');
-                btn.replaceChildren(ICON_COPY.cloneNode(true));
-            }, 1500);
-        });
     },
 
     renderFields(logData, container, filterTerm = '') {
@@ -860,7 +848,7 @@ const LogDetail = {
                 if (window.FieldStats) FieldStats.addFilter(key, String(value), true);
                 break;
             case 'copy':
-                this.copyToClipboard(this._copyTextFor(key, value), btn);
+                Utils.copy(this._copyTextFor(key, value), btn);
                 break;
             case 'column':
                 if (!window.QueryExecutor) break;

@@ -35,12 +35,12 @@ const APIKeys = {
                 this.confirmDeleteAPIKey(e.target.dataset.keyId);
             } else if (e.target.classList.contains('toggle-api-key-btn')) {
                 this.toggleAPIKey(e.target.dataset.keyId);
-            } else if (e.target.id === 'createdKeyCopyBtn' || e.target.closest('#createdKeyCopyBtn')) {
+            } else if (e.target.closest('#createdKeyCopyBtn')) {
                 const input = document.getElementById('createdKeyDisplay');
-                if (input) this.copyToClipboard(input.value);
-            } else if (e.target.classList.contains('copy-key-btn') || e.target.closest('.copy-key-btn')) {
-                const btn = e.target.closest('.copy-key-btn') || e.target;
-                this.copyToClipboard(btn.dataset.key);
+                if (input) Utils.copy(input.value, e.target.closest('#createdKeyCopyBtn'));
+            } else if (e.target.closest('.copy-key-btn')) {
+                const btn = e.target.closest('.copy-key-btn');
+                Utils.copy(btn.dataset.key, btn);
             }
 
             // Create key modal (fractal and prism)
@@ -152,45 +152,6 @@ const APIKeys = {
                 Toast.error('Toggle Failed', error.message);
             }
         }
-    },
-
-    copyToClipboard(text) {
-        if (navigator.clipboard && window.isSecureContext) {
-            navigator.clipboard.writeText(text).then(() => {
-            }).catch(err => {
-                console.error('Failed to copy:', err);
-                this.fallbackCopyToClipboard(text);
-            });
-        } else {
-            this.fallbackCopyToClipboard(text);
-        }
-    },
-
-    fallbackCopyToClipboard(text) {
-        // Fallback for older browsers or non-HTTPS
-        const textArea = document.createElement('textarea');
-        textArea.value = text;
-        textArea.style.position = 'fixed';
-        textArea.style.left = '-9999px';
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-
-        try {
-            const successful = document.execCommand('copy');
-            if (successful) {
-                // Copied successfully
-            } else {
-                throw new Error('Copy command failed');
-            }
-        } catch (err) {
-            console.error('Fallback copy failed:', err);
-            if (window.Toast) {
-                Toast.error('Copy Failed', 'Could not copy to clipboard. Please select and copy manually.');
-            }
-        }
-
-        document.body.removeChild(textArea);
     },
 
     // Inline API keys rendering for the Access tab

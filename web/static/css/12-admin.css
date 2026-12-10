@@ -247,19 +247,6 @@
     outline-offset: 1px;
 }
 
-.copy-id-btn .ic-check,
-.copy-id-btn.copied .ic-copy {
-    display: none;
-}
-
-.copy-id-btn.copied .ic-check {
-    display: block;
-}
-
-.copy-id-btn.copied {
-    color: var(--success);
-}
-
 /* Every control in a setting row takes one width, so they share a right edge. */
 .sp-row-control > .setting-input,
 .sp-row-control > .quota-input-group {

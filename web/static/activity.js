@@ -127,7 +127,7 @@ const Activity = {
 
         document.getElementById('actDrawerClose')?.addEventListener('click', () => this.closeDrawer());
         document.getElementById('actDrawerScrim')?.addEventListener('click', () => this.closeDrawer());
-        document.getElementById('actDrawerCopy')?.addEventListener('click', () => this.copyQuery());
+        document.getElementById('actDrawerCopy')?.addEventListener('click', (e) => this.copyQuery(e.currentTarget));
         document.getElementById('actDrawerKill')?.addEventListener('click', () => {
             if (this.selectedId) this.kill(this.selectedId);
         });
@@ -782,13 +782,8 @@ const Activity = {
         host.innerHTML = html;
     },
 
-    async copyQuery() {
-        try {
-            await navigator.clipboard.writeText(this.drawerBql || this.drawerQuery || '');
-            window.Toast?.success('Query', 'Copied to clipboard');
-        } catch (err) {
-            console.error('[Activity] copy failed:', err);
-        }
+    copyQuery(btn) {
+        Utils.copy(this.drawerBql || this.drawerQuery || '', btn);
     },
 
     // ---- helpers ---------------------------------------------------------

@@ -69,10 +69,7 @@
             const text = this.text;
             b.addEventListener('mousedown', (e) => {
                 e.preventDefault(); e.stopPropagation();
-                const done = () => { b.classList.add('cm-copied'); setTimeout(() => b.classList.remove('cm-copied'), 1200); };
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(text).then(done).catch(() => {});
-                }
+                Utils.copy(text, b);
             });
             return b;
         }

@@ -451,7 +451,6 @@
 .cm-md-codeblock-first:hover .cm-copy-btn,
 .cm-copy-btn:hover { opacity: 1; }
 .cm-copy-btn:hover { color: var(--accent-primary); }
-.cm-copy-btn.cm-copied { color: var(--success); opacity: 1; }
 
 /* Headings: size up the whole line in live preview */
 .cm-editor .cm-md-line-h1 { font-size: 1.6em; font-weight: 700; line-height: 1.3; }
@@ -1195,7 +1194,6 @@
 }
 .il-view pre.il-codeblock:hover .il-copy-btn { opacity: 1; }
 .il-copy-btn:hover { color: var(--accent-primary); }
-.il-copy-btn.copied { color: var(--success); opacity: 1; }
 
 .il-view .il-wikilink {
     color: var(--accent-primary);

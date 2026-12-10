@@ -204,14 +204,7 @@ const InstructionLibraries = {
             btn.className = 'il-copy-btn';
             btn.title = 'Copy';
             btn.innerHTML = this._copyIcon();
-            btn.addEventListener('click', () => {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(raw).then(() => {
-                        btn.classList.add('copied');
-                        setTimeout(() => btn.classList.remove('copied'), 1200);
-                    }).catch(() => {});
-                }
-            });
+            btn.addEventListener('click', () => Utils.copy(raw, btn));
             pre.appendChild(btn);
         });
         // Wire wikilink clicks.

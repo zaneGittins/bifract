@@ -2376,10 +2376,6 @@ input[type="number"]::-webkit-outer-spin-button {
     color: var(--text-primary);
 }
 
-.alert-query-copy.copied {
-    color: var(--success);
-}
-
 .alert-query-display {
     background: var(--bg-sunken);
     border: 1px solid var(--border-color);

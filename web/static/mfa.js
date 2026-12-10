@@ -162,10 +162,8 @@ const MFA = {
         } else {
             qr.style.display = 'none';
         }
-        document.getElementById('mfaSecretBox').addEventListener('click', (e) => {
-            navigator.clipboard?.writeText(e.target.textContent.trim());
-            if (window.Toast) Toast.success('Copied', 'Setup key copied to the clipboard');
-        });
+        const secretBox = document.getElementById('mfaSecretBox');
+        secretBox.addEventListener('click', () => Utils.copy(this.enrollment.secret, secretBox));
         document.getElementById('mfaConfirmCode').focus();
     },
 
@@ -177,15 +175,14 @@ const MFA = {
             </p>
             <div class="mfa-codes">${this.recoveryCodes.map(c => `<span>${Utils.escapeHtml(c)}</span>`).join('')}</div>
             <div class="form-actions">
-                <button class="btn-secondary" onclick="MFA.copyRecoveryCodes()">Copy all</button>
+                <button class="btn-secondary" onclick="MFA.copyRecoveryCodes(this)">Copy all</button>
                 <button class="btn-primary" onclick="MFA.finishRecoveryCodes()">I have saved these codes</button>
             </div>
         `);
     },
 
-    copyRecoveryCodes() {
-        navigator.clipboard?.writeText(this.recoveryCodes.join('\n'));
-        if (window.Toast) Toast.success('Copied', 'Recovery codes copied to the clipboard');
+    copyRecoveryCodes(btn) {
+        Utils.copy(this.recoveryCodes.join('\n'), btn);
     },
 
     async finishRecoveryCodes() {
