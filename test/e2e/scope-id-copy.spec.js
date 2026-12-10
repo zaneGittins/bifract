@@ -8,14 +8,12 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 async function expectCopies(page, valueSel, buttonSel, id) {
   await expect(page.locator(valueSel)).toHaveText(id);
   const btn = page.locator(buttonSel);
-  await expect(btn.locator('.ic-check')).toBeHidden();
   await btn.click();
   await expect(btn).toHaveClass(/copied/);
-  await expect(btn.locator('.ic-check')).toBeVisible();
-  await expect(btn.locator('.ic-copy')).toBeHidden();
+  await expect(btn.locator('.copied-check')).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
   await expect(btn).not.toHaveClass(/copied/, { timeout: 4000 });
-  await expect(btn.locator('.ic-copy')).toBeVisible();
+  await expect(btn.locator('.copied-check')).toHaveCount(0);
 }
 
 test.describe('Scope id in settings', () => {

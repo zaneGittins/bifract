@@ -268,7 +268,7 @@ const IngestTokens = {
                     this.toggleSecretVisibility(tokenId);
                     break;
                 case 'copy-secret':
-                    this.copyTokenValue(tokenId);
+                    this.copyTokenValue(tokenId, el);
                     break;
                 case 'toggle':
                     this.toggleToken(tokenId);
@@ -438,7 +438,7 @@ const IngestTokens = {
                         <circle cx="12" cy="12" r="3"/>
                     </svg>
                 </button>
-                <button class="token-copy-btn" onclick="IngestTokens.copyRevealedToken()">Copy</button>
+                <button class="token-copy-btn" onclick="IngestTokens.copyRevealedToken(this)">Copy</button>
             </div>
             <button class="btn-secondary" onclick="IngestTokens.dismissReveal()" style="margin-top:0.5rem;">Dismiss</button>
         </div>`;
@@ -455,13 +455,9 @@ const IngestTokens = {
         eyeBtn.querySelector('.eye-open').style.display = isHidden ? '' : 'none';
     },
 
-    copyRevealedToken() {
+    copyRevealedToken(btn) {
         const input = document.getElementById('revealedTokenInput');
-        if (!input) return;
-        navigator.clipboard.writeText(input.value).catch(() => {
-            input.select();
-            document.execCommand('copy');
-        });
+        if (input) Utils.copy(input.value, btn);
     },
 
     dismissReveal() {
@@ -553,18 +549,9 @@ const IngestTokens = {
         }
     },
 
-    copyTokenValue(tokenId) {
+    copyTokenValue(tokenId, btn) {
         const token = this.tokens.find(t => t.id === tokenId);
-        if (!token || !token.token_value) return;
-
-        navigator.clipboard.writeText(token.token_value).catch(() => {
-            const tmp = document.createElement('textarea');
-            tmp.value = token.token_value;
-            document.body.appendChild(tmp);
-            tmp.select();
-            document.execCommand('copy');
-            document.body.removeChild(tmp);
-        });
+        if (token && token.token_value) Utils.copy(token.token_value, btn);
     },
 
     async toggleToken(tokenId) {

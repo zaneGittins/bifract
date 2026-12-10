@@ -111,8 +111,7 @@ const QueryReference = {
     async copy(it) {
         const doc = it.fn || it.op;
         const text = (doc.examples && doc.examples[0]) || (it.fn ? it.fn.syntax : it.op.operator);
-        const ok = await Utils.copyText(text);
-        if (window.Toast) Toast.show(ok ? 'Example copied' : 'Copy needs HTTPS', ok ? 'success' : 'warning');
+        await Utils.copy(text, 'Example copied');
     },
 };
 

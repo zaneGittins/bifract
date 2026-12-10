@@ -1895,7 +1895,7 @@ const Dashboards = {
                 <div style="display:flex;gap:8px;">
                     <input type="text" readonly value="${esc(url)}" id="shareRevealInput"
                         style="flex:1;min-width:0;padding:8px;border:1px solid var(--border-color);border-radius:4px;background:var(--bg-primary);color:var(--text-primary);font-family:monospace;font-size:0.8rem;">
-                    <button class="btn-primary" style="flex-shrink:0;" onclick="Dashboards.copySharedLink()">Copy</button>
+                    <button class="btn-primary" style="flex-shrink:0;" onclick="Dashboards.copySharedLink(this)">Copy</button>
                 </div>
             </div>
         `;
@@ -1903,17 +1903,9 @@ const Dashboards = {
         if (input) { input.focus(); input.select(); }
     },
 
-    copySharedLink() {
+    copySharedLink(btn) {
         const input = document.getElementById('shareRevealInput');
-        if (!input) return;
-        const done = () => { if (window.Toast) Toast.success('Copied', 'Share link copied to clipboard.'); };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(input.value).then(done).catch(() => { input.select(); document.execCommand('copy'); done(); });
-        } else {
-            input.select();
-            document.execCommand('copy');
-            done();
-        }
+        if (input) Utils.copy(input.value, btn);
     },
 
     async revokeSharedLink(linkId) {

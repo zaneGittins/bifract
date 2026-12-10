@@ -1042,7 +1042,7 @@ const SettingsView = {
                 <div class="invite-link-note">Share this link with the user. It expires in 7 days.</div>
                 <div class="invite-link-row">
                     <input type="text" class="invite-link-input" value="${Utils.escapeHtml(url)}" readonly id="inviteLinkInputModal">
-                    <button class="btn-primary btn-sm" onclick="SettingsView.copyInviteLink('inviteLinkInputModal')">Copy</button>
+                    <button class="btn-primary btn-sm" onclick="SettingsView.copyInviteLink(this, 'inviteLinkInputModal')">Copy</button>
                 </div>
             </div>
             <div class="form-actions">
@@ -1068,7 +1068,7 @@ const SettingsView = {
                 <div class="invite-link-note">Share this link with the user. It expires in 7 days.</div>
                 <div class="invite-link-row">
                     <input type="text" class="invite-link-input" value="${Utils.escapeHtml(url)}" readonly id="inviteLinkInput">
-                    <button class="btn-primary btn-sm" onclick="SettingsView.copyInviteLink()">Copy</button>
+                    <button class="btn-primary btn-sm" onclick="SettingsView.copyInviteLink(this)">Copy</button>
                 </div>
             </div>
             <button class="invite-link-close" onclick="SettingsView.hideInviteLink()">&times;</button>
@@ -1080,11 +1080,9 @@ const SettingsView = {
         if (banner) banner.style.display = 'none';
     },
 
-    copyInviteLink(inputId = 'inviteLinkInput') {
+    copyInviteLink(btn, inputId = 'inviteLinkInput') {
         const input = document.getElementById(inputId);
-        if (input) {
-            navigator.clipboard.writeText(input.value);
-        }
+        if (input) Utils.copy(input.value, btn);
     },
 
     async resetInvite(username) {

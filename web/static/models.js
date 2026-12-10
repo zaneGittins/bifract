@@ -1236,12 +1236,7 @@ ${m.description ? `<div class="me-sec">
 
         const copy = document.getElementById('modelsRailCopy');
         if (copy) {
-            copy.addEventListener('click', () => {
-                navigator.clipboard.writeText(bql).then(() => {
-                    copy.classList.add('copied');
-                    setTimeout(() => copy.classList.remove('copied'), 1200);
-                }).catch(() => Toast.error('Copy failed'));
-            });
+            copy.addEventListener('click', () => Utils.copy(bql, copy));
         }
     },
 

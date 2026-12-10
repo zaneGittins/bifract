@@ -42,10 +42,10 @@ window.Pivots = {
         const pivots = this.getPivots(widget);
         const items = [];
         if (ctx.value != null && String(ctx.value) !== '') {
-            items.push({ label: 'Copy value', action: () => this._copy(String(ctx.value)) });
+            items.push({ label: 'Copy value', action: () => Utils.copy(String(ctx.value), 'Value copied') });
         }
         if (ctx.row) {
-            items.push({ label: 'Copy row (JSON)', action: () => this._copy(JSON.stringify(ctx.row)) });
+            items.push({ label: 'Copy row (JSON)', action: () => Utils.copy(JSON.stringify(ctx.row), 'Row copied as JSON') });
         }
         const pivotItems = this._pivotItems(pivots, ctx);
         if (pivotItems.length) {
@@ -100,30 +100,6 @@ window.Pivots = {
             document.addEventListener('mousedown', this._menuCloser, true);
             document.addEventListener('keydown', this._menuKey, true);
         }, 0);
-    },
-
-    // Copy to clipboard with a fallback for non-secure contexts.
-    _copy(text) {
-        const done = () => { if (window.Dashboards && Dashboards.showSuccess) Dashboards.showSuccess('Copied'); };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done).catch(() => this._copyFallback(text, done));
-        } else {
-            this._copyFallback(text, done);
-        }
-    },
-
-    _copyFallback(text, done) {
-        try {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-            done();
-        } catch (e) { /* clipboard unavailable */ }
     },
 
     _closeMenu() {

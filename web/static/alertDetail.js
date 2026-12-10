@@ -227,12 +227,7 @@ const AlertDetail = {
     bindCopy(panel, alert) {
         const btn = panel?.querySelector('.alert-query-copy');
         if (!btn) return;
-        btn.onclick = () => {
-            navigator.clipboard.writeText(alert.query_string || '').then(() => {
-                btn.classList.add('copied');
-                setTimeout(() => btn.classList.remove('copied'), 1200);
-            }).catch(() => Toast.show('Copy failed', 'error'));
-        };
+        btn.onclick = () => Utils.copy(alert.query_string || '', btn);
     },
 
     // ---- Activity sparkline ----

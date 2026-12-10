@@ -1103,11 +1103,6 @@
     color: var(--accent-primary);
 }
 
-.log-field-copy-btn.copied {
-    color: var(--success-color, #22c55e);
-    opacity: 1;
-}
-
 .log-field-value.json {
     position: relative;
     background: var(--bg-sunken);
@@ -1320,9 +1315,7 @@
 }
 
 .raw-log-copy-btn.copied {
-    color: var(--success-color, #22c55e);
-    border-color: var(--success-color, #22c55e);
-    opacity: 1;
+    border-color: var(--success);
 }
 
 .json-copy-btn {

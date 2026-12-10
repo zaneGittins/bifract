@@ -1291,15 +1291,7 @@ const QueryExecutor = {
 
     _copyProfile(btn) {
         const panel = document.getElementById('profilePanel');
-        if (!panel || !panel._profileData) return;
-        const text = this._buildProfileText(panel._profileData);
-        navigator.clipboard.writeText(text).then(() => {
-            const orig = btn.textContent;
-            btn.textContent = 'Copied!';
-            setTimeout(() => { btn.textContent = orig; }, 1500);
-        }).catch(() => {
-            if (window.Toast) Toast.show('Copy failed — clipboard unavailable', 'error');
-        });
+        if (panel && panel._profileData) Utils.copy(this._buildProfileText(panel._profileData), btn);
     },
 
     getTimeRange() {
@@ -3309,9 +3301,7 @@ const QueryExecutor = {
                 ${fieldsHtml}
             `;
 
-            body.querySelector('[data-act="copy"]')?.addEventListener('click', () => {
-                navigator.clipboard.writeText(nodeId).then(() => Toast.show('Copied', 'success'));
-            });
+            body.querySelector('[data-act="copy"]')?.addEventListener('click', (e) => Utils.copy(nodeId, e.currentTarget));
             body.querySelector('[data-act="subtree"]')?.addEventListener('click', () => {
                 const connected = this.currentChart.getConnectedNodes(nodeId);
                 VisView.fit(this.currentChart, { nodes: [nodeId, ...connected], animation: { duration: 400 }, padding: 80 });
@@ -3453,7 +3443,7 @@ const QueryExecutor = {
                     const connected = this.currentChart.getConnectedNodes(nodeId);
                     VisView.fit(this.currentChart, { nodes: [nodeId, ...connected], animation: { duration: 400 }, padding: 80 });
                 } else if (action === 'copy') {
-                    navigator.clipboard.writeText(nodeId).then(() => Toast.show('Copied', 'success'));
+                    Utils.copy(nodeId, 'Node ID copied');
                 }
                 menu.remove();
             });
@@ -4341,11 +4331,6 @@ const QueryExecutor = {
         }
         window.open(PgView.searchUrl(window.location.origin, q, scope, r.from, r.to), '_blank', 'noopener');
     },
-    _pgCopyText(text, done) {
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => this._pgCopyFallback(text, done));
-        else this._pgCopyFallback(text, done);
-    },
-
     _pgOpenLog(info) {
         if (!info || !info.log_id || !window.LogDetail) return;
         const detailData = { log_id: info.log_id, timestamp: info.timestamp, fractal_id: info.fractal_id, _shard_num: info._shard_num };
@@ -4419,7 +4404,7 @@ const QueryExecutor = {
             if (this._pgView === 'table' || this._pgPathActive()) { this._pgKeepView = true; this._pgRender(); }
             else this._pgApplySearch();
         }, 160));
-        bar.querySelector('#pgCopyIocBtn')?.addEventListener('click', () => this._pgCopyIOCs());
+        bar.querySelector('#pgCopyIocBtn')?.addEventListener('click', (e) => this._pgCopyIOCs(e.currentTarget));
         const legendBtn = bar.querySelector('#pgLegendBtn'), legend = bar.querySelector('.pg-legend');
         if (legendBtn && legend) {
             legendBtn.addEventListener('click', (e) => { e.stopPropagation(); legend.hidden = !legend.hidden; });
@@ -4575,7 +4560,7 @@ const QueryExecutor = {
     // Extract the distinct indicators (external IPs, domains, written/dropped files) from the
     // current provenance subgraph and copy them, grouped, to the clipboard -- the standard SOC
     // hand-off (blocklist / threat-intel / ticket). Values are the raw artifacts, not abstracted.
-    _pgCopyIOCs() {
+    _pgCopyIOCs(btn) {
         const m = this._pgModel; if (!m) return;
         const ips = new Set(), domains = new Set(), files = new Set();
         if (m.leafMeta) m.leafMeta.forEach(v => {
@@ -4588,17 +4573,7 @@ const QueryExecutor = {
         if (!total) { if (window.Toast) Toast.show('No IOCs in this graph', 'info'); return; }
         const sect = (title, set) => set.size ? title + ' (' + set.size + '):\n' + Array.from(set).sort().join('\n') + '\n' : '';
         const text = [sect('IPs', ips), sect('Domains', domains), sect('Files', files)].filter(Boolean).join('\n');
-        const done = () => { if (window.Toast) Toast.show(`Copied ${total} IOC${total === 1 ? '' : 's'} to clipboard`, 'success'); };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done).catch(() => this._pgCopyFallback(text, done));
-        } else this._pgCopyFallback(text, done);
-    },
-    _pgCopyFallback(text, done) {
-        const ta = document.createElement('textarea');
-        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select();
-        try { document.execCommand('copy'); done(); } catch (_) { if (window.Toast) Toast.show('Copy failed', 'error'); }
-        document.body.removeChild(ta);
+        Utils.copy(text, btn);
     },
 
     _pgRender() {
@@ -5357,11 +5332,7 @@ const QueryExecutor = {
             this._pgCloseContextMenu();
             if (act === 'analyze') this._pgAnalyzeFrom(guid);
             else if (act === 'details') this._pgOpenNodeDrawer(guid);
-            else if (act === 'copy') {
-                const done = () => { if (window.Toast) Toast.show('GUID copied', 'info'); };
-                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(guid).then(done).catch(() => this._pgCopyFallback(guid, done));
-                else this._pgCopyFallback(guid, done);
-            }
+            else if (act === 'copy') Utils.copy(guid, 'GUID copied');
         }));
         this._pgCtxOutside = (ev) => { if (this._pgCtxMenu && !this._pgCtxMenu.contains(ev.target)) this._pgCloseContextMenu(); };
         this._pgCtxKey = (ev) => { if (ev.key === 'Escape') this._pgCloseContextMenu(); };
@@ -5614,8 +5585,7 @@ const QueryExecutor = {
             return `<div class="pg-kv" data-copy="${esc(val)}" title="Click to copy"><span class="pg-kv-k">${esc(k)}</span>` +
                 `<span class="pg-kv-v">${esc(val)}</span>` +
                 `<span class="pg-kv-copy">` +
-                `<svg class="pg-ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>` +
-                `<svg class="pg-ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span></div>`;
+                `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span></div>`;
         };
         const timeStr = t != null ? TZ.format(t, 'full') : '';
         // Instant process-centric summary straight from the model, so the drawer is never empty while
@@ -5666,15 +5636,13 @@ const QueryExecutor = {
                 group.first != null && group.last != null ? { from: new Date(group.first).toISOString(), to: new Date(group.last + 1000).toISOString() } : undefined);
             else if (k === 'hash') this._pgPivot(b.dataset.q);
             else if (k === 'host') this._pgPivot(`computer_name=${PgView.bqlQuote(procHost)}`, { from: new Date(t - 300000).toISOString(), to: new Date(t + 300000).toISOString() });
-            else if (k === 'cmd') this._pgCopyText(meta.cmd, () => { if (window.Toast) Toast.show('Command line copied', 'info'); });
+            else if (k === 'cmd') Utils.copy(meta.cmd, b);
             else if (k === 'hide') this._pgHideBranch(guid);
         });
-        // Click-to-copy on any field (delegated, so it covers the fields loaded async below). Feedback
-        // is a brief checkmark on the row's copy icon -- no toast (copying is frequent, keep it quiet).
+        // Click-to-copy on any field, delegated so it covers the fields loaded below; the row's icon confirms.
         drawer.querySelector('.pg-drawer-body')?.addEventListener('click', (e) => {
             const el = e.target.closest('.pg-kv[data-copy]'); if (!el) return;
-            const v = el.dataset.copy;
-            this._pgCopyText(v, () => { el.classList.remove('pg-kv-copied'); void el.offsetWidth; el.classList.add('pg-kv-copied'); setTimeout(() => el.classList.remove('pg-kv-copied'), 1000); });
+            Utils.copy(el.dataset.copy, el.querySelector('.pg-kv-copy'));
         });
         if (info && info.log_id) {
             const fieldsEl = drawer.querySelector('.pg-drawer-fields');
@@ -6672,9 +6640,7 @@ const QueryExecutor = {
                 ${neighborsHtml}
                 ${fieldsHtml}
             `;
-            body.querySelector('[data-act="copy"]')?.addEventListener('click', () => {
-                navigator.clipboard.writeText(nodeId).then(() => Toast.show('Copied', 'success'));
-            });
+            body.querySelector('[data-act="copy"]')?.addEventListener('click', (e) => Utils.copy(nodeId, e.currentTarget));
             body.querySelector('[data-act="focus"]')?.addEventListener('click', () => {
                 const connected = this.currentChart.getConnectedNodes(nodeId);
                 VisView.fit(this.currentChart, { nodes: [nodeId, ...connected], animation: { duration: 400 }, padding: 80 });
@@ -6963,31 +6929,9 @@ const QueryExecutor = {
     },
 
     // Generate shareable URL and copy to clipboard
-    async generateAndCopyShareLink() {
+    generateAndCopyShareLink() {
         const shareUrl = this.buildDeepLink();
-        if (!shareUrl) return;
-
-        try {
-            await navigator.clipboard.writeText(shareUrl);
-        } catch (error) {
-            console.error('[Share] Failed to copy link:', error);
-
-            // Fallback for older browsers and non-secure contexts, where the
-            // clipboard API is unavailable.
-            try {
-                const textArea = document.createElement('textarea');
-                textArea.value = shareUrl;
-                document.body.appendChild(textArea);
-                textArea.select();
-                document.execCommand('copy');
-                document.body.removeChild(textArea);
-            } catch (fallbackError) {
-                console.error('[Share] Fallback copy also failed:', fallbackError);
-                if (window.Toast) {
-                    Toast.error('Copy Failed', 'Could not copy query link to clipboard');
-                }
-            }
-        }
+        if (shareUrl) Utils.copy(shareUrl, 'Share link copied');
     },
 
     // ---- URL mirroring -----------------------------------------------------

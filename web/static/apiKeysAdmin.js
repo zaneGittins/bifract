@@ -276,9 +276,7 @@ const APIKeysAdmin = {
     },
 
     copyKeyID(keyID) {
-        navigator.clipboard?.writeText(keyID)
-            .then(() => window.Toast && Toast.success('Copied', 'Key ID copied'))
-            .catch(() => window.Toast && Toast.error('Copy failed', 'Select and copy manually'));
+        Utils.copy(keyID, 'Key ID copied');
     },
 
     async revoke(id) {

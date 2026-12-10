@@ -425,28 +425,66 @@ const Utils = {
         });
     },
 
-    // Copies text, reporting whether it worked. The clipboard needs a secure context,
-    // so an install served over plain HTTP falls back to whatever the caller offers.
+    // Copies text, reporting whether it worked. The clipboard API needs a secure
+    // context, so a page served over plain HTTP copies through a hidden textarea.
     async copyText(text) {
         try {
-            if (!navigator.clipboard) return false;
-            await navigator.clipboard.writeText(text);
-            return true;
-        } catch (_) {
-            return false;
-        }
+            if (navigator.clipboard) {
+                await navigator.clipboard.writeText(text);
+                return true;
+            }
+        } catch (_) { /* refused: try the textarea */ }
+        const focused = document.activeElement;
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+        ta.remove();
+        focused?.focus?.({ preventScroll: true });
+        return ok;
     },
 
-    // Copies text from a copy button, which shows a check for a moment once it has.
-    async copyWithCheck(btn, text) {
-        if (!text || !(await this.copyText(text))) {
+    // Every copy in the app goes through here. target is the control that asked,
+    // which turns into a green check for a moment, or, for a menu item that has
+    // already closed, the message of a toast saying it is done.
+    async copy(text, target) {
+        if (!(await this.copyText(String(text ?? '')))) {
             window.Toast?.error('Copy failed', 'Select the text and copy it manually');
             return false;
         }
-        btn.classList.add('copied');
-        clearTimeout(btn._copiedTimer);
-        btn._copiedTimer = setTimeout(() => btn.classList.remove('copied'), 1500);
+        if (target instanceof Element && target.isConnected) this.flashCopied(target);
+        else window.Toast?.success('Copied', typeof target === 'string' ? target : '');
         return true;
+    },
+
+    // Shows a green check, with "Copied" on a control that had words, in place of
+    // the control's content, then puts the content back.
+    flashCopied(el) {
+        let saved = el._copiedRestore;
+        if (saved) {
+            clearTimeout(saved.timer);
+        } else {
+            const icon = el.querySelector('svg');
+            const size = Math.round(icon?.getBoundingClientRect().width) || 13;
+            const worded = el.textContent.trim() !== '';
+            saved = { nodes: [...el.childNodes], minWidth: el.style.minWidth };
+            if (worded) el.style.minWidth = el.getBoundingClientRect().width + 'px';
+            el.innerHTML = `<svg class="copied-check" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true">`
+                + '<path d="M3 8.5L6.5 12L13 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+                + (worded ? '<span>Copied</span>' : '');
+            el.classList.add('copied');
+            el._copiedRestore = saved;
+        }
+        saved.timer = setTimeout(() => {
+            el.replaceChildren(...saved.nodes);
+            el.style.minWidth = saved.minWidth;
+            el.classList.remove('copied');
+            delete el._copiedRestore;
+        }, 1500);
     },
 
     // endpoint predates the error contract.

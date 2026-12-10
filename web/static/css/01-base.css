@@ -733,6 +733,27 @@ body {
     font-size: 0.8125rem;
 }
 
+/* A copy control showing its check (Utils.flashCopied). It outranks the control's
+   own hover colour and hover-to-show opacity for the moment it is shown. */
+.copied {
+    color: var(--success) !important;
+    opacity: 1 !important;
+}
+
+.btn-primary.copied {
+    background: color-mix(in srgb, var(--success) 16%, transparent) !important;
+    border-color: var(--success) !important;
+}
+
+.copied-check {
+    flex-shrink: 0;
+    vertical-align: -0.15em;
+}
+
+.copied-check + span {
+    margin-left: 0.35em;
+}
+
 /* Settings */
 .icon-btn {
     background: none;
