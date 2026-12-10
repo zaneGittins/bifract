@@ -1260,9 +1260,7 @@ const App = {
             toggle.className = 'query-wrap-toggle';
             toggle.hidden = true;
             toggle.setAttribute('aria-label', 'Wrap long lines');
-            toggle.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
-                + '<path d="M2 3.5h12M2 8h9.5a2.25 2.25 0 010 4.5H8M2 12.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
-                + '<path d="M9.5 10.5l-2 2 2 2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+            toggle.innerHTML = '<svg width="8" height="5" viewBox="0 0 8 5" aria-hidden="true"><path d="M0 0h8L4 5z" fill="currentColor"/></svg>';
             // Keep the caret in the editor.
             toggle.addEventListener('mousedown', (e) => e.preventDefault());
             toggle.addEventListener('click', () => this.setQueryWrap(!this.queryWrapOn()));

@@ -170,6 +170,13 @@ test.describe('query editor', () => {
     await setQuery(page, UNBREAKABLE[2]);
     await expect(toggle).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    // It sits above the first number, inside the gutter.
+    const gutter = page.locator('.query-input-wrapper:has(#queryInput) .query-line-numbers');
+    const [t, g, first] = await Promise.all([toggle.boundingBox(), gutter.boundingBox(), gutter.locator('span').first().boundingBox()]);
+    expect(t.y + t.height).toBeLessThanOrEqual(first.y + 0.5);
+    expect(t.x).toBeGreaterThanOrEqual(g.x - 0.5);
+    expect(t.x + t.width).toBeLessThanOrEqual(g.x + g.width + 0.5);
   });
 
   test('collapsing wrapped lines gives each line one row, aligned when scrolled sideways', async ({ page }) => {

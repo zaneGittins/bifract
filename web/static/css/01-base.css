@@ -1122,44 +1122,50 @@ body {
     }
 }
 
-/* Turns wrapping on and off; shown only while a line wraps or runs past the edge. */
+/* A fold triangle in the gutter's top padding, above the first number: down while
+   long lines wrap, right once they are collapsed. Shown only while it applies. */
 .query-wrap-toggle {
     position: absolute;
-    top: 11px;
-    left: 2px;
+    top: 1px;
+    left: 1px;
     z-index: 4;
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 15px;
-    height: 19px;
-    padding: 0;
-    background: none;
+    justify-content: flex-end;
+    width: calc(2.5rem - 1px);
+    height: 0.625rem;
+    padding: 0 0.5rem 0 0;
+    background: var(--bg-tertiary);
     border: none;
-    border-radius: 3px;
+    border-radius: 4px 0 0 0;
     color: var(--text-muted);
     cursor: pointer;
-    opacity: 0.8;
-    transition: color 0.15s ease, opacity 0.15s ease, background-color 0.15s ease;
+    transition: color 0.15s ease;
+}
+
+/* A taller target than the strip it is drawn in. */
+.query-wrap-toggle::before {
+    content: '';
+    position: absolute;
+    inset: -5px 0 0;
 }
 
 .query-wrap-toggle[hidden] {
     display: none;
 }
 
-.query-wrap-toggle[aria-pressed="true"] {
-    color: var(--accent-primary);
+.query-wrap-toggle svg {
+    transition: transform 0.15s ease;
 }
 
-.query-wrap-toggle:hover {
-    opacity: 1;
-    background: var(--bg-hover);
+.query-wrap-toggle[aria-pressed="false"] svg {
+    transform: rotate(-90deg);
 }
 
+.query-wrap-toggle:hover,
 .query-wrap-toggle:focus-visible {
-    opacity: 1;
-    outline: 2px solid var(--accent-primary);
-    outline-offset: 0;
+    color: var(--accent-primary);
+    outline: none;
 }
 
 /* Default text color for unhighlighted content */
