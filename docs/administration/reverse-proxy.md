@@ -52,6 +52,8 @@ Caddy rejects disallowed clients before they reach Bifract.
     bifract --reconfigure --dir /opt/bifract
     ```
 
+    The running Caddy reloads the new config in place, so open sessions are kept. If Caddy rejects the config, it keeps the old one and the command prints the error.
+
 ### mTLS client certificates
 
 When `mtls-app` is chosen, the installer creates a client CA (`caddy/client-ca/ca.pem`) and an initial `caddy/client-ca/admin.p12`. Switching to `mtls-app` later with `--reconfigure` creates the CA.
