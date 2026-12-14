@@ -148,3 +148,136 @@ func TestPatternLookup(t *testing.T) {
 		t.Errorf("a list Hyperscan refuses must not be screened:\n%s", sql)
 	}
 }
+
+// Any column of a pattern list can become a regex key after the fact, matched
+// like the list's own key through its own REGEXP_TREE, while the list's own key
+// keeps working. A column holding an invalid expression cannot switch, and no
+// write may add one once it has.
+//
+//	go test -tags integration ./test/integration/ -run TestPatternLookupRegexKey -v
+func TestPatternLookupRegexKey(t *testing.T) {
+	t.Parallel()
+	c := New(t)
+
+	fractalID, scoped := newFractal(t, c, "patternregexkey")
+	shipper := newShipper(t, scoped, fractalID)
+
+	end := time.Now().UTC().Truncate(time.Millisecond)
+	body := func(q string) map[string]any {
+		return map[string]any{
+			"query": q, "fractal_id": fractalID,
+			"start": end.Add(-time.Hour).Format(time.RFC3339Nano), "end": end.Format(time.RFC3339Nano),
+		}
+	}
+	logs := []map[string]any{
+		{"image": `C:\tools\AnyDesk.exe`, "command_line": `AnyDesk.exe --silent --install`},
+		{"image": `C:\Windows\powershell.exe`, "command_line": `powershell -nop -enc ZQBjAGgAbwA=`},
+		{"image": `C:\Windows\cmd.exe`, "command_line": `cmd /c whoami`},
+	}
+	for i := range logs {
+		logs[i]["timestamp"] = end.Add(-time.Duration(i+1) * time.Minute).Format(time.RFC3339Nano)
+	}
+	shipper.DoRaw(t, "POST", "/ingest", logs, nil)
+	Eventually(t, "the ingested logs to become queryable", 120*time.Second, func() bool {
+		var res struct {
+			Results []struct {
+				Count int `json:"_count"`
+			} `json:"results"`
+		}
+		c.DoRaw(t, "POST", "/query", body("* | count()"), &res)
+		return len(res.Results) == 1 && res.Results[0].Count == len(logs)
+	})
+
+	var dict struct {
+		ID      string `json:"id"`
+		Columns []struct {
+			Name     string `json:"name"`
+			IsKey    bool   `json:"is_key"`
+			KeyMatch string `json:"key_match"`
+		} `json:"columns"`
+	}
+	scoped.Do(t, "POST", "/dictionaries", map[string]any{
+		"name": "rmm_cmd", "kind": "pattern", "key_column": "path",
+		"columns": []map[string]any{{"name": "path"}, {"name": "tool"}},
+	}, &dict)
+	t.Cleanup(func() {
+		if code := scoped.Status(t, "DELETE", "/dictionaries/"+dict.ID, nil); code >= 300 {
+			t.Logf("could not clean up dictionary %s: %d", dict.ID, code)
+		}
+	})
+	scoped.Do(t, "POST", "/dictionaries/"+dict.ID+"/columns", map[string]any{"name": "cmd"}, nil)
+	rows := func(rs ...map[string]string) int {
+		var wire []map[string]any
+		for _, r := range rs {
+			wire = append(wire, map[string]any{"fields": r})
+		}
+		return scoped.Status(t, "POST", "/dictionaries/"+dict.ID+"/data", map[string]any{"rows": wire})
+	}
+	if code := rows(
+		map[string]string{"path": `(?i)\\anydesk\.exe$`, "tool": "AnyDesk", "cmd": `(?i)\s--silent\b`},
+		map[string]string{"path": `(?i)\\powershell\.exe$`, "tool": "PowerShell", "cmd": `(?i)^powershell\b.*\s-enc\s`},
+		map[string]string{"path": `(?i)\\never\.exe$`, "tool": "Never"},
+		map[string]string{"path": "badrow", "tool": "Bad", "cmd": "(unclosed"},
+	); code != 200 {
+		t.Fatalf("seeding rows: %d", code)
+	}
+
+	keyPath := "/dictionaries/" + dict.ID + "/columns/cmd/key"
+	status, raw := scoped.call(t, "POST", keyPath, map[string]any{"match": "regex"})
+	if status != 400 || !strings.Contains(string(raw), "(unclosed") {
+		t.Fatalf("switching a column holding an invalid expression: %d %s", status, raw)
+	}
+	scoped.Do(t, "DELETE", "/dictionaries/"+dict.ID+"/data/badrow", nil, nil)
+	scoped.Do(t, "POST", keyPath, map[string]any{"match": "regex"}, &dict)
+	for _, col := range dict.Columns {
+		if col.Name == "cmd" && (!col.IsKey || col.KeyMatch != "regex") {
+			t.Fatalf("cmd after the switch: %+v", col)
+		}
+	}
+	if code := rows(map[string]string{"path": "late", "cmd": "[z-a]"}); code != 400 {
+		t.Errorf("writing an invalid expression to a regex key: %d", code)
+	}
+
+	run := func(q string) (map[string]string, string) {
+		t.Helper()
+		var res struct {
+			Success bool                `json:"success"`
+			Error   string              `json:"error"`
+			SQL     string              `json:"sql"`
+			Results []map[string]string `json:"results"`
+		}
+		c.DoRaw(t, "POST", "/query", body(q), &res)
+		if !res.Success {
+			t.Fatalf("%s: %s", q, res.Error)
+		}
+		got := map[string]string{}
+		for _, r := range res.Results {
+			got[r["image"]] = r["tool"]
+		}
+		return got, res.SQL
+	}
+
+	byCmd := `* | match(dict="rmm_cmd", field=command_line, column=cmd, include=[tool, path], require=true) | table(image, tool, path)`
+	want := map[string]string{`C:\tools\AnyDesk.exe`: "AnyDesk", `C:\Windows\powershell.exe`: "PowerShell"}
+	var got map[string]string
+	Eventually(t, "the regex key to be screened", 60*time.Second, func() bool {
+		var sql string
+		got, sql = run(byCmd)
+		return strings.Contains(sql, "groupArray(`cmd`)")
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("regex key matched %v, want %v", got, want)
+	}
+	if got, _ := run(`* | NOT match(dict="rmm_cmd", field=command_line, column=cmd) | table(image)`); len(got) != 1 {
+		t.Errorf("rows the regex key does not hold: %v", got)
+	}
+	if got, _ := run(`* | match(dict="rmm_cmd", field=image, column=path, include=[tool], require=true) | table(image, tool)`); !reflect.DeepEqual(got, want) {
+		t.Errorf("the list's own key matched %v, want %v", got, want)
+	}
+
+	// Back to exact: the stored expressions are compared byte for byte.
+	scoped.Do(t, "POST", keyPath, map[string]any{"match": "exact"}, nil)
+	if got, _ := run(byCmd); len(got) != 0 {
+		t.Errorf("an exact key matched expressions: %v", got)
+	}
+}
