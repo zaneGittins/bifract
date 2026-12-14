@@ -271,6 +271,13 @@ func TestPatternLookupRegexKey(t *testing.T) {
 	if got, _ := run(`* | NOT match(dict="rmm_cmd", field=commandline, column=cmd) | table(image)`); len(got) != 1 {
 		t.Errorf("rows the regex key does not hold: %v", got)
 	}
+	held := map[string]string{}
+	for image := range want {
+		held[image] = ""
+	}
+	if got, _ := run(`match(dict="rmm_cmd", field=commandline, column=cmd) | table(image)`); !reflect.DeepEqual(got, held) {
+		t.Errorf("rows the regex key holds, without include=: %v, want %v", got, held)
+	}
 	if got, _ := run(`* | match(dict="rmm_cmd", field=image, column=path, include=[tool], require=true) | table(image, tool)`); !reflect.DeepEqual(got, want) {
 		t.Errorf("the list's own key matched %v, want %v", got, want)
 	}
