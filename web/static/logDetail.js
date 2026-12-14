@@ -35,6 +35,9 @@ const LogDetail = {
     filterTerm: '',
     filterMode: { fields: true, values: false },
 
+    // The tab last chosen, so stepping through logs keeps you on it.
+    activeTab: 'fields',
+
     // The ingest chip is built here rather than in markup: five panel headers share
     // this controller, and a sixth would otherwise silently lack it.
     _ensureIngestEl(panelEl) {
@@ -319,10 +322,10 @@ const LogDetail = {
         fieldsTab.textContent = 'Fields';
         fieldsTab.dataset.tab = 'fields';
 
-        const rawTab = document.createElement('button');
-        rawTab.className = 'log-detail-tab';
-        rawTab.textContent = 'Raw Log';
-        rawTab.dataset.tab = 'raw';
+        const jsonTab = document.createElement('button');
+        jsonTab.className = 'log-detail-tab';
+        jsonTab.textContent = 'JSON';
+        jsonTab.dataset.tab = 'json';
 
         // Chain tab: the events that formed this row's matched sequence. Only
         // chain() rows carry them, so the tab appears solely for those.
@@ -338,7 +341,7 @@ const LogDetail = {
         }
 
         tabBar.appendChild(fieldsTab);
-        tabBar.appendChild(rawTab);
+        tabBar.appendChild(jsonTab);
 
         // Comments tab (only for authenticated, non-aggregated)
         let commentsTab = null;
@@ -393,22 +396,11 @@ const LogDetail = {
         fieldsPane.appendChild(fieldsContainer);
         content.appendChild(fieldsPane);
 
-        // Raw log tab content
-        const rawPane = document.createElement('div');
-        rawPane.className = 'log-detail-tab-content';
-        rawPane.dataset.tab = 'raw';
-
-        const rawDiv = document.createElement('div');
-        rawDiv.className = 'raw-log-content';
-        // raw_log is lazy-loaded now (not shipped with every search row). Render eagerly
-        // only if it's already on the row; otherwise fetch when the Raw tab is opened.
-        if (logData.raw_log !== undefined) {
-            this.renderRawLog(logData, rawDiv);
-        } else {
-            rawDiv.textContent = 'Loading…';
-        }
-        rawPane.appendChild(rawDiv);
-        content.appendChild(rawPane);
+        // JSON tab content, rendered on first activation.
+        const jsonPane = document.createElement('div');
+        jsonPane.className = 'log-detail-tab-content';
+        jsonPane.dataset.tab = 'json';
+        content.appendChild(jsonPane);
 
         // Comments tab content
         if (commentsTab) {
@@ -418,11 +410,15 @@ const LogDetail = {
             content.appendChild(commentsPane);
         }
 
+        // Settles once a lazy fields fetch is done; the JSON tab waits on it.
+        let fieldsReady = null;
+
         // Tab switching
         tabBar.addEventListener('click', (e) => {
             const tab = e.target.closest('.log-detail-tab');
             if (!tab) return;
             const target = tab.dataset.tab;
+            if (target !== 'chain') this.activeTab = target;
             tabBar.querySelectorAll('.log-detail-tab').forEach(t => t.classList.remove('active'));
             tab.classList.add('active');
             content.querySelectorAll('.log-detail-tab-content').forEach(p => p.classList.remove('active'));
@@ -434,10 +430,12 @@ const LogDetail = {
                 pane.dataset.loaded = '1';
                 if (window.Comments) window.Comments.renderInTab(pane, logData);
             }
-            // Lazy-load the original raw_log on first Raw-tab activation.
-            if (target === 'raw' && pane && !pane.dataset.loaded) {
+            if (target === 'json' && pane && !pane.dataset.loaded) {
                 pane.dataset.loaded = '1';
-                this._renderRawPane(logData, rawDiv);
+                this.renderJsonPane(logData, pane, {
+                    fieldsReady,
+                    testActions: host.name === 'alert' && !isAggregated && !!window.AlertTests,
+                });
             }
         });
 
@@ -445,9 +443,14 @@ const LogDetail = {
         const hasFields = logData.fields && typeof logData.fields === 'object' && Object.keys(logData.fields).length > 0;
         const hasAllFields = logData._all_fields && typeof logData._all_fields === 'object' && Object.keys(logData._all_fields).length > 0;
         if (!hasFields && !hasAllFields && logData.log_id) {
-            this._lazyLoadFields(logData, fieldsContainer);
+            fieldsReady = this._lazyLoadFields(logData, fieldsContainer);
         } else {
             this.renderFields(logData, fieldsContainer, this.filterTerm || '');
+        }
+
+        // A chain row opens on its chain; any other keeps the tab last chosen.
+        if (!chainTab && this.activeTab !== 'fields') {
+            tabBar.querySelector(`.log-detail-tab[data-tab="${this.activeTab}"]`)?.click();
         }
 
         panel.classList.add('open');
@@ -486,9 +489,6 @@ const LogDetail = {
             const data = await resp.json();
             if (data.success && data.fields) {
                 logData.fields = data.fields;
-                // The fields endpoint also returns the original raw_log; stash it so the
-                // Raw tab renders without a second round-trip.
-                if (data.raw_log !== undefined) logData.raw_log = data.raw_log;
                 // Shapes that reach the panel through this fetch (aggregated rows, a
                 // pgr() subquery source) never carried the projected column, so the
                 // header is filled in from here.
@@ -506,36 +506,9 @@ const LogDetail = {
         }
     },
 
-    // _renderRawPane renders the Raw tab, lazy-fetching raw_log if it isn't already on
-    // the row (the same /logs/fields endpoint returns it). raw_log is TTL'd, so an empty
-    // value means the original has aged out of its retention window.
-    async _renderRawPane(logData, container) {
-        if (logData.raw_log !== undefined || !logData.log_id) {
-            container.innerHTML = '';
-            this.renderRawLog(logData, container);
-            return;
-        }
-        container.textContent = 'Loading…';
-        try {
-            const params = new URLSearchParams({
-                log_id: logData.log_id,
-                fractal_id: logData.fractal_id,
-                timestamp: logData.timestamp,
-                shard_num: logData._shard_num,
-            });
-            const resp = await fetch(`/api/v1/logs/fields?${params}`);
-            const data = resp.ok ? await resp.json() : {};
-            logData.raw_log = (data && data.raw_log !== undefined) ? data.raw_log : '';
-        } catch (e) {
-            logData.raw_log = '';
-        }
-        container.innerHTML = '';
-        this.renderRawLog(logData, container);
-    },
-
     // Renders the matched sequence as a compact, ordered step list. Each step is a
     // navigator into the full log rather than a second copy of it: clicking one
-    // loads that event into this panel, so the Fields/Raw tabs stay canonical.
+    // loads that event into this panel, so the Fields/JSON tabs stay canonical.
     _renderChainPane(pane, events, parentRow) {
         // Preview shows only the fields the query filtered on, capped to stay compact.
         // Clicking a step opens its full log, so nothing is lost.
@@ -617,43 +590,196 @@ const LogDetail = {
         pane.appendChild(list);
     },
 
-    renderRawLog(logData, container) {
-        const rawValue = logData.raw_log || '';
-        if (!rawValue) {
-            // Empty means the original aged out of its retention window (TTL'd) or was
-            // never captured. norm_log (normalized fields) is retained indefinitely.
-            container.textContent = 'Original log unavailable (outside retention window).';
-            return;
+    // Whether a row already holds its whole event. A projection only does once the
+    // detail lookup has filled in its fields.
+    _holdsEvent(row) {
+        const filled = v => v && typeof v === 'object' && Object.keys(v).length > 0;
+        return filled(row.fields) || filled(row._all_fields)
+            || (typeof row.norm_log === 'string' && row.norm_log.trim() !== '');
+    },
+
+    // The JSON tab: the normalized event as rules see it, which is also exactly what
+    // Copy event copies and what alert tests take. The pre-normalization original is
+    // tucked beneath it, fetched only when asked for.
+    async renderJsonPane(logData, pane, { fieldsReady = null, testActions = false } = {}) {
+        pane.innerHTML = '';
+        if (fieldsReady && !this._holdsEvent(logData)) {
+            pane.innerHTML = '<div class="fields-loading">Loading...</div>';
+            await fieldsReady;
+            if (!pane.isConnected) return;
+            pane.innerHTML = '';
+            if (!this._holdsEvent(logData)) {
+                pane.innerHTML = '<div class="fields-loading">Failed to load the event.</div>';
+                return;
+            }
         }
+
+        const event = Utils.normalizedEvent(logData);
+        const json = event ? JSON.stringify(event, null, 2) : '';
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'log-json-toolbar';
+        if (testActions && event) toolbar.appendChild(this._testActions(event));
 
         const copyBtn = document.createElement('button');
-        copyBtn.className = 'raw-log-copy-btn';
-        copyBtn.title = 'Copy raw log';
+        copyBtn.type = 'button';
+        copyBtn.className = 'log-json-copy';
+        copyBtn.title = 'Copy the normalized event, ready to paste into an alert test';
         copyBtn.appendChild(ICON_COPY.cloneNode(true));
-
-        let copyText = rawValue;
-        try {
-            const parsed = JSON.parse(rawValue);
-            const jsonStr = JSON.stringify(parsed, null, 2);
-            copyText = jsonStr;
-            const pre = document.createElement('pre');
-            if (window.QueryExecutor && window.QueryExecutor.highlightJSON) {
-                pre.innerHTML = window.QueryExecutor.highlightJSON(jsonStr);
-            } else {
-                pre.textContent = jsonStr;
-            }
-            container.appendChild(pre);
-        } catch (e) {
-            const pre = document.createElement('pre');
-            pre.textContent = rawValue;
-            container.appendChild(pre);
-        }
-
+        copyBtn.appendChild(document.createTextNode('Copy event'));
+        copyBtn.disabled = !event;
         copyBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            Utils.copy(copyText, copyBtn);
+            Utils.copy(json, copyBtn);
         });
-        container.appendChild(copyBtn);
+        toolbar.appendChild(copyBtn);
+        pane.appendChild(toolbar);
+
+        const body = document.createElement('div');
+        body.className = 'log-json-body';
+        if (event) {
+            body.appendChild(this._jsonPre(json));
+        } else {
+            body.innerHTML = '<div class="fields-loading">No fields.</div>';
+        }
+        pane.appendChild(body);
+
+        if (logData.log_id && logData.fractal_id && logData.timestamp) {
+            pane.appendChild(this._originalSection(logData));
+        }
+    },
+
+    _jsonPre(text) {
+        const pre = document.createElement('pre');
+        if (window.QueryExecutor && QueryExecutor.highlightJSON) {
+            pre.innerHTML = QueryExecutor.highlightJSON(text);
+        } else {
+            pre.textContent = text;
+        }
+        return pre;
+    },
+
+    // Should match / should not match, for the alert editor's panel. Pressing the
+    // active one takes the event back out of the tests.
+    _testActions(event) {
+        const group = document.createElement('div');
+        group.className = 'log-json-tests';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', 'Alert test');
+        group._event = event;
+        for (const [expect, label] of [[AlertTests.EXPECT_MATCH, 'Should match'], [AlertTests.EXPECT_NO_MATCH, 'Should not match']]) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'log-json-test-btn';
+            btn.dataset.expect = expect;
+            btn.textContent = label;
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                AlertTests.toggleEvent(event, expect);
+            });
+            group.appendChild(btn);
+        }
+        this._paintTestActions(group);
+        return group;
+    },
+
+    _paintTestActions(group) {
+        const entry = window.AlertTests ? AlertTests.testFor(group._event) : null;
+        group.querySelectorAll('.log-json-test-btn').forEach(btn => {
+            const on = !!entry && entry.expectation === btn.dataset.expect;
+            btn.classList.toggle('active', on);
+            btn.setAttribute('aria-pressed', String(on));
+            btn.title = on
+                ? `In test "${entry.name}". Click to remove it.`
+                : `Add as a test this alert ${btn.dataset.expect === AlertTests.EXPECT_MATCH ? 'should' : 'should not'} match`;
+        });
+    },
+
+    // Called when the alert test corpus changes, so a gutter click shows here too.
+    syncTestActions() {
+        document.querySelectorAll('.log-json-tests').forEach(g => this._paintTestActions(g));
+    },
+
+    _originalSection(logData) {
+        const wrap = document.createElement('div');
+        wrap.className = 'log-original';
+
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'log-original-toggle';
+        toggle.textContent = 'View original as ingested';
+        toggle.setAttribute('aria-expanded', 'false');
+
+        const body = document.createElement('div');
+        body.className = 'log-original-body';
+        body.hidden = true;
+
+        toggle.addEventListener('click', () => {
+            const open = body.hidden;
+            body.hidden = !open;
+            toggle.textContent = open ? 'Hide original' : 'View original as ingested';
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open && !body.dataset.loaded) this._loadOriginal(logData, body);
+        });
+
+        wrap.appendChild(toggle);
+        wrap.appendChild(body);
+        return wrap;
+    },
+
+    async _loadOriginal(logData, body) {
+        body.dataset.loaded = '1';
+        body.innerHTML = '<div class="fields-loading">Loading...</div>';
+        let raw = null;
+        try {
+            const params = new URLSearchParams({
+                log_id: logData.log_id,
+                fractal_id: logData.fractal_id,
+                timestamp: logData.timestamp,
+            });
+            const resp = await fetch(`/api/v1/logs/raw?${params}`);
+            const data = resp.ok ? await resp.json() : null;
+            if (data && data.success) raw = data.raw_log || '';
+        } catch (e) {
+            raw = null;
+        }
+
+        body.innerHTML = '';
+        const note = document.createElement('div');
+        note.className = 'log-original-note';
+        if (raw === null) {
+            delete body.dataset.loaded;
+            note.textContent = 'Failed to load the original log.';
+            body.appendChild(note);
+            return;
+        }
+        if (!raw) {
+            note.textContent = 'The original is kept for 7 days and is no longer available. The normalized event above is kept.';
+            body.appendChild(note);
+            return;
+        }
+        note.textContent = 'Pre-normalization payload, kept for 7 days. For debugging ingest and normalizers; alert tests take the normalized event above.';
+        body.appendChild(note);
+
+        let text = raw;
+        try { text = JSON.stringify(JSON.parse(raw), null, 2); } catch (e) { /* not JSON: show as is */ }
+        const block = document.createElement('div');
+        block.className = 'log-original-content';
+        const pre = text === raw ? document.createElement('pre') : this._jsonPre(text);
+        if (text === raw) pre.textContent = raw;
+        block.appendChild(pre);
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'raw-log-copy-btn';
+        copyBtn.title = 'Copy original';
+        copyBtn.appendChild(ICON_COPY.cloneNode(true));
+        copyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            Utils.copy(raw, copyBtn);
+        });
+        block.appendChild(copyBtn);
+        body.appendChild(block);
     },
 
     renderFields(logData, container, filterTerm = '') {
@@ -673,7 +799,7 @@ const LogDetail = {
 
         for (const key of Object.keys(logData)) {
             // _chain_ts / _chain_events back the Chain tab; they are internal keys,
-            // not log fields. raw_log has its own tab.
+            // not log fields. norm_log is the JSON tab.
             if (key.startsWith('_chain_')) continue;
             if (key === LogDetail.INGEST_FIELD) continue;
             if (key !== 'fields' && key !== '_all_fields' && key !== 'timestamp' && key !== 'raw_log' && key !== 'norm_log') {

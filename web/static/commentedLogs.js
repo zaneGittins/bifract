@@ -577,7 +577,7 @@ const CommentedLogs = {
         };
         makeTab('Comment', 'comment', true);
         makeTab('Fields', 'fields', false);
-        makeTab('Raw Log', 'raw', false);
+        makeTab('JSON', 'json', false);
         content.appendChild(tabBar);
 
         const makePane = (key, active) => {
@@ -599,12 +599,8 @@ const CommentedLogs = {
         if (window.LogDetail) LogDetail._renderFieldsSkeleton(fieldsContainer);
         fieldsPane.appendChild(fieldsContainer);
 
-        // Raw log pane — blank until log fetch
-        const rawPane = makePane('raw', false);
-        const rawDiv = document.createElement('div');
-        rawDiv.className = 'raw-log-content';
-        rawDiv.innerHTML = '<div class="fields-loading">Loading...</div>';
-        rawPane.appendChild(rawDiv);
+        const jsonPane = makePane('json', false);
+        jsonPane.innerHTML = '<div class="fields-loading">Loading...</div>';
 
         // Tab switching
         tabBar.addEventListener('click', e => {
@@ -617,11 +613,11 @@ const CommentedLogs = {
             if (pane) pane.classList.add('active');
         });
 
-        // Fetch log in background; fill in Fields and Raw when ready
+        // Fetch log in background; fill in Fields and JSON when ready
         this._fetchLog(comment).then(logData => {
             if (!logData) {
                 fieldsContainer.innerHTML = '<div class="fields-loading">Log not found in ClickHouse.</div>';
-                rawDiv.innerHTML = '';
+                jsonPane.innerHTML = '';
                 return;
             }
             // Update level badge with a named string level only (skip bare integers)
@@ -635,7 +631,7 @@ const CommentedLogs = {
             }
             if (window.LogDetail) {
                 LogDetail.renderFields(logData, fieldsContainer);
-                LogDetail.renderRawLog(logData, rawDiv);
+                LogDetail.renderJsonPane(logData, jsonPane);
             }
         });
     },

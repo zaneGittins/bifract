@@ -26,6 +26,11 @@ const AlertTests = {
     // synchronous state lookup in step with what capture actually stored.
     _fullEvents: new Map(),
     _composerError: '',
+    // The composer's draft, kept here because every render rebuilds the textarea.
+    _composerText: '',
+    _composerExpect: 'match',
+    // The draft the user was already warned about; submitting it again keeps it.
+    _composerWarned: null,
     _sessionId: null,
     _alertId: null,
     _lastError: '',
@@ -352,7 +357,7 @@ const AlertTests = {
             if (!res.ok) return null;
             const data = await res.json();
             if (!data.success || !data.fields) return null;
-            return this.stripBookkeeping(data.fields, row.timestamp);
+            return Utils.normalizedEvent({ fields: data.fields, timestamp: row.timestamp });
         } catch (e) {
             return null;
         }
@@ -385,51 +390,10 @@ const AlertTests = {
         });
     },
 
-    // Extracts the normalized field set from a search result row.
-    //
-    // A result row is storage bookkeeping plus `norm_log`, the canonical normalized JSON
-    // that BQL actually runs against; the detail panel additionally lazy-loads the same
-    // data into `fields`. Either is the event. The bookkeeping columns are not: log_id
-    // and fractal_id are assigned at insert, and carrying them would tie a test event to
-    // the real row it was copied from.
+    // Pasted objects go through the same conversion as rows, so an event copied from
+    // the detail panel's JSON tab round-trips unchanged.
     toNormalizedEvent(log) {
-        if (!log || typeof log !== 'object') return null;
-
-        let fields = null;
-        if (log.fields && typeof log.fields === 'object' && !Array.isArray(log.fields)) {
-            fields = log.fields;
-        } else if (typeof log.norm_log === 'string' && log.norm_log.trim()) {
-            try {
-                const parsed = JSON.parse(log.norm_log);
-                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) fields = parsed;
-            } catch (e) {
-                fields = null;
-            }
-        }
-
-        // A projected query (table(), groupby()) returns plain columns and no norm_log,
-        // so fall back to the row itself.
-        if (!fields) fields = log;
-
-        return this.stripBookkeeping(fields, log.timestamp);
-    },
-
-    // Nested values are passed through untouched: the server flattens them on the way
-    // in, exactly as it does for a real ingested event. Stringifying them here would
-    // produce one opaque field instead of the ones a rule matches on.
-    stripBookkeeping(fields, timestamp) {
-        const drop = new Set(['log_id', 'fractal_id', 'ingest_timestamp', '_ingest_timestamp', 'norm_log', 'raw_log', 'normalizer', '_shard_num']);
-        const out = {};
-        for (const [k, v] of Object.entries(fields)) {
-            if (drop.has(k) || v === null || v === undefined || v === '') continue;
-            out[k] = v;
-        }
-
-        // Keep the event's own time: it never enters the evaluation window, but rules
-        // that order events by it (chain) read it.
-        if (timestamp && !out.timestamp) out.timestamp = timestamp;
-
-        return Object.keys(out).length > 0 ? out : null;
+        return Utils.normalizedEvent(log);
     },
 
     // afterCorpusChange is the single place the corpus edit is published: the row index,
@@ -442,7 +406,26 @@ const AlertTests = {
         this.repaintGutter();
         window.AlertPolicy?.schedule();
         window.AlertDrafts?.touch();
+        window.LogDetail?.syncTestActions();
         if (rerun) this.rerun();
+    },
+
+    // The test an event belongs to, or null.
+    testFor(event) {
+        return (event && this.eventIndex().get(this.eventKey(event))) || null;
+    },
+
+    // Puts an event under an expectation. An event already there is taken out of its
+    // test, so the same control both adds and removes.
+    toggleEvent(event, expectation) {
+        const found = this.findEvent(this.eventKey(event));
+        if (!found) {
+            this.addTest(expectation, [event], { silent: true });
+        } else if (this._tests[found.testIndex].expectation !== expectation) {
+            this.setExpectation(found.testIndex, expectation);
+        } else {
+            this.removeEvent(found.testIndex, found.eventIndex);
+        }
     },
 
     addTest(expectation, events, opts = {}) {
@@ -581,6 +564,8 @@ const AlertTests = {
     openComposer() {
         this._composing = true;
         this._composerError = '';
+        this._composerText = '';
+        this._composerWarned = null;
         this.openTab();
         this.render();
         document.getElementById('atComposerInput')?.focus();
@@ -593,9 +578,8 @@ const AlertTests = {
     },
 
     submitComposer() {
-        const input = document.getElementById('atComposerInput');
-        const expectation = document.getElementById('atComposerExpect')?.value || this.EXPECT_MATCH;
-        const raw = (input?.value || '').trim();
+        const expectation = this._composerExpect || this.EXPECT_MATCH;
+        const raw = this._composerText.trim();
 
         if (!raw) {
             this._composerError = 'Paste one event object, or an array of them.';
@@ -607,7 +591,7 @@ const AlertTests = {
         try {
             parsed = JSON.parse(raw);
         } catch (e) {
-            this._composerError = e.message;
+            this._composerError = `${e.message}. Copy events from a log's JSON tab.`;
             this.render();
             return;
         }
@@ -630,9 +614,33 @@ const AlertTests = {
             return;
         }
 
+        // An original log pasted here has the source's field names, which no rule
+        // matches on. Warn once; submitting the same draft again keeps it.
+        const unseen = this.unseenEvents(events);
+        if (unseen.length && this._composerWarned !== raw) {
+            this._composerWarned = raw;
+            const which = unseen.length === events.length ? 'None of these fields have' : `${unseen.length} of ${events.length} events have no field that has`;
+            this._composerError = `${which} been seen in this scope. If this is an original log, copy the normalized event from a log's JSON tab. Add it again to keep it as is.`;
+            this.render();
+            return;
+        }
+
         this._composing = false;
         this._composerError = '';
+        this._composerText = '';
+        this._composerWarned = null;
         this.addTest(expectation, events);
+    },
+
+    // Events none of whose fields the scope has observed. Nested keys count when a
+    // known field sits under them. Skipped until the scope's field list has loaded.
+    unseenEvents(events) {
+        const observed = window.BQLLang?.observedFields;
+        if (!observed || observed.length === 0) return [];
+        const known = BQLLang.knownFields();
+        const knownSet = new Set(known);
+        const isKnown = k => knownSet.has(k) || known.some(f => f.startsWith(k + '.'));
+        return events.filter(e => !Object.keys(e).some(k => k !== 'timestamp' && isKnown(k)));
     },
 
     rerun() {
@@ -704,16 +712,17 @@ const AlertTests = {
             <div class="at-composer">
                 <div class="at-composer-head">
                     <span>Paste an event, or an array of them</span>
-                    <select id="atComposerExpect" class="at-test-expect">
-                        <option value="match">Should match</option>
-                        <option value="no_match">Should not match</option>
+                    <select id="atComposerExpect" class="at-test-expect" onchange="AlertTests._composerExpect = this.value">
+                        <option value="match"${this._composerExpect === 'match' ? ' selected' : ''}>Should match</option>
+                        <option value="no_match"${this._composerExpect === 'no_match' ? ' selected' : ''}>Should not match</option>
                     </select>
                 </div>
                 <textarea id="atComposerInput" class="at-composer-input" spellcheck="false"
-                          placeholder='{"process_name": "cmd.exe", "user": "svc-backup"}'></textarea>
+                          oninput="AlertTests._composerText = this.value"
+                          placeholder='{"process_name": "cmd.exe", "user": "svc-backup"}'>${Utils.escapeHtml(this._composerText)}</textarea>
                 ${this._composerError ? `<div class="at-composer-error">${Utils.escapeHtml(this._composerError)}</div>` : ''}
                 <div class="at-composer-actions">
-                    <span class="at-composer-hint">Normalized fields, not raw vendor JSON.</span>
+                    <span class="at-composer-hint">Copy events from a log's JSON tab.</span>
                     <button type="button" class="btn-secondary btn-sm" onclick="AlertTests.closeComposer()">Cancel</button>
                     <button type="button" class="btn-primary btn-sm" onclick="AlertTests.submitComposer()">Add test</button>
                 </div>
