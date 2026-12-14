@@ -33,6 +33,15 @@ const BQLLang = {
     _byName: {},
     _readyCbs: [],
 
+    // The scope's lookups for match()/tlsh() completion, from the API the Lookups
+    // page lists, so a user is offered only what they can see. Fetched on first
+    // use and revalidated once older than lookupTTL, never per keystroke.
+    lookupTTL: 15000,
+    _lookupList: [],
+    _lookupAt: 0,
+    _lookupFetch: null,
+    _lookupListeners: [],
+
     async load() {
         try {
             const res = await fetch('/api/v1/query/reference', { credentials: 'include' });
@@ -53,7 +62,7 @@ const BQLLang = {
             this.schemaFields = [];
         }
         if (window.FractalContext) {
-            FractalContext.subscribe('BQLLang', () => this.loadObserved());
+            FractalContext.subscribe('BQLLang', () => { this.loadObserved(); this.resetLookups(); });
         }
         this.loadObserved();
         this._index();
@@ -79,6 +88,57 @@ const BQLLang = {
         if (FractalContext.isScopeStale(token) || !data || !Array.isArray(data.fields)) return;
         this.observedFields = data.fields;
         for (const f of data.fields) this._observedRows.set(f.name, f.rows);
+    },
+
+    resetLookups() {
+        this._lookupList = [];
+        this._lookupAt = 0;
+        this._lookupFetch = null;
+        this._lookupListeners = [];
+    },
+
+    // lookups returns the cached list at once. When it is missing or old it is
+    // refetched, and onFresh runs if that answer arrives for the current scope.
+    lookups(onFresh) {
+        if (!window.FractalContext || !FractalContext.hasScope()) return [];
+        if (!this._lookupFetch && Date.now() - this._lookupAt > this.lookupTTL) {
+            this._lookupFetch = this._fetchLookups();
+        }
+        if (onFresh && this._lookupFetch && !this._lookupListeners.includes(onFresh)) {
+            this._lookupListeners.push(onFresh);
+        }
+        return this._lookupList;
+    },
+
+    async _fetchLookups() {
+        const token = FractalContext.scopeToken();
+        let list = null;
+        try {
+            const res = await fetch('/api/v1/dictionaries', { credentials: 'include' });
+            const data = res.ok ? await res.json() : null;
+            if (data && data.success && Array.isArray(data.data)) list = data.data;
+        } catch (e) { /* keep the previous list */ }
+        if (FractalContext.isScopeStale(token)) return;
+        this._lookupFetch = null;
+        this._lookupAt = Date.now();
+        if (list) this._lookupList = list;
+        const listeners = this._lookupListeners;
+        this._lookupListeners = [];
+        listeners.forEach(cb => { try { cb(); } catch (e) { /* ignore */ } });
+    },
+
+    // lookup finds a lookup by name the way the server resolves dict=: the
+    // scope's own shadows a global, then the oldest wins.
+    lookup(name) {
+        const id = window.FractalContext && FractalContext.currentFractal && FractalContext.currentFractal.id;
+        const own = l => !!id && (l.fractal_id === id || l.prism_id === id);
+        let found = null;
+        for (const l of this._lookupList) {
+            if (l.name !== name) continue;
+            if (!found || (own(l) && !own(found)) ||
+                (own(l) === own(found) && String(l.created_at || '') < String(found.created_at || ''))) found = l;
+        }
+        return found;
     },
 
     // Ranks a field for completion: base columns first, then by how many of the

@@ -1,9 +1,9 @@
 // Query autocomplete: a caret-anchored suggestion dropdown plus the ? signature
 // hint. All language data (functions, signatures, parameters) comes from the
 // BQLLang registry, which loads the canonical catalog from the backend; field
-// names and values come from FieldStats (the current result set). There is no
-// hardcoded function list here -- adding a BQL function lights up completion and
-// the ? hint automatically.
+// names and values come from FieldStats (the current result set), lookups from
+// BQLLang's per-scope cache. There is no hardcoded function list here -- adding a
+// BQL function lights up completion and the ? hint automatically.
 const Autocomplete = {
     // ---- ? hint state ----
     _hintVisible: false,
@@ -278,6 +278,9 @@ const Autocomplete = {
         const value = Utils.bqlStripComments(textarea.value);
         const before = value.substring(0, cursorPos);
 
+        const lc = this._lookupContext(value, cursorPos);
+        if (lc) return lc;
+
         const vc = this._getValueContext(value, cursorPos);
         if (vc) {
             return { kind: 'value', field: vc.field, partial: vc.partial, quoted: vc.quoted, start: vc.start, end: cursorPos };
@@ -307,6 +310,197 @@ const Autocomplete = {
     // Whether the caret is in a comment, where there is nothing to complete.
     _inComment(text, pos) {
         return Utils.bqlComments(text).some(([a, b]) => pos > a && pos <= b);
+    },
+
+    // ===================== lookup arguments =====================
+
+    // Commands whose dict= names a lookup. Only match() takes column= and include=.
+    _lookupCommands: ['match', 'tlsh'],
+
+    // The slot under the caret in a lookup command's dict=, column=, include= or
+    // field= argument, or null so the generic contexts apply.
+    _lookupContext(text, pos) {
+        const stack = [];
+        let quote = '';
+        for (let i = 0; i < pos; i++) {
+            const c = text[i];
+            if (quote) {
+                if (c === '\\') i++;
+                else if (c === quote) quote = '';
+                continue;
+            }
+            if (c === '"' || c === "'") quote = c;
+            else if (c === '(' || c === '[' || c === '{') stack.push(i);
+            else if (c === ')' || c === ']' || c === '}') stack.pop();
+        }
+        let call = stack[stack.length - 1];
+        let list = null;
+        if (call !== undefined && text[call] === '[') { list = call; call = stack[stack.length - 2]; }
+        if (call === undefined || text[call] !== '(') return null;
+        const name = (text.slice(0, call).match(/([A-Za-z_]\w*)\s*$/) || [])[1];
+        const cmd = name ? name.toLowerCase() : '';
+        if (!this._lookupCommands.includes(cmd)) return null;
+
+        const args = this._splitArgs(text, call + 1);
+        const cur = args.find(a => a.start <= pos && pos <= a.end);
+        const head = cur && text.slice(cur.start, pos).match(/^\s*([A-Za-z_]\w*)\s*=\s*/);
+        if (!head) return null;
+        const param = head[1].toLowerCase();
+        const dictArg = args.find(a => a.name === 'dict');
+        const dict = dictArg ? dictArg.value : '';
+
+        if (list !== null) {
+            if (param !== 'include' || cmd !== 'match') return null;
+            const items = this._splitArgs(text, list + 1);
+            const item = items.find(a => a.start <= pos && pos <= a.end);
+            const slot = item && this._slot(text, item.start, pos);
+            if (!slot) return null;
+            const listed = items.filter(a => a !== item && a.value).map(a => a.value);
+            return { kind: 'lookupColumn', role: 'include', dict, listed, ...slot };
+        }
+        const slot = this._slot(text, cur.start + head[0].length, pos);
+        if (!slot) return null;
+        if (param === 'dict') return { kind: 'lookup', ...slot };
+        if (param === 'field') return { kind: 'fieldName', ...slot };
+        if (cmd !== 'match') return null;
+        if (param === 'column') return { kind: 'lookupColumn', role: 'key', dict, listed: [], ...slot };
+        if (param === 'include') return { kind: 'lookupColumn', role: 'include', dict, listed: [], ...slot };
+        return null;
+    },
+
+    // _splitArgs splits the arguments from `from` to the closing bracket (or the
+    // end of the text) on top-level commas, reading name=value pairs.
+    _splitArgs(text, from) {
+        const out = [];
+        const push = (start, end) => {
+            const raw = text.slice(start, end);
+            const m = raw.match(/^\s*([A-Za-z_]\w*)\s*=\s*([\s\S]*)$/);
+            out.push({ start, end, name: m ? m[1].toLowerCase() : '', value: this._unquote(m ? m[2] : raw) });
+        };
+        let depth = 0, quote = '', start = from, i = from;
+        for (; i < text.length; i++) {
+            const c = text[i];
+            if (quote) {
+                if (c === '\\') i++;
+                else if (c === quote) quote = '';
+                continue;
+            }
+            if (c === '"' || c === "'") quote = c;
+            else if (c === '(' || c === '[' || c === '{') depth++;
+            else if (c === ')' || c === ']' || c === '}') { if (depth-- === 0) break; }
+            else if (c === ',' && depth === 0) { push(start, i); start = i + 1; }
+        }
+        push(start, Math.min(i, text.length));
+        return out;
+    },
+
+    _unquote(raw) {
+        const v = raw.trim();
+        const q = v[0];
+        if (q !== '"' && q !== "'") return v;
+        const body = v.length > 1 && v[v.length - 1] === q ? v.slice(1, -1) : v.slice(1);
+        return body.replace(/\\(.)/g, '$1');
+    },
+
+    // _slot reads a value being typed from `from` to the caret: an optional
+    // opening quote and a partial name. The replaced range runs to the end of the
+    // name under the caret and over its closing quote.
+    _slot(text, from, pos) {
+        const m = text.slice(from, pos).match(/^\s*(["']?)([^"'\s,()\[\]{}|]*)$/);
+        if (!m) return null;
+        let end = pos;
+        while (end < text.length && !/["'\s,()\[\]{}|]/.test(text[end])) end++;
+        if (m[1] && text[end] === m[1]) end++;
+        return { partial: m[2], quote: m[1], start: pos - m[2].length, end };
+    },
+
+    _isLookupSlot(ctx) {
+        return ctx.kind === 'lookup' || ctx.kind === 'lookupColumn';
+    },
+
+    // The lookups come from BQLLang's per-scope cache. An answer that arrives
+    // while the caret is still in a lookup slot refreshes what is shown.
+    _lookupList() {
+        if (!window.BQLLang || typeof BQLLang.lookups !== 'function') return [];
+        if (!this._lookupsCb) this._lookupsCb = () => this._lookupsArrived();
+        return BQLLang.lookups(this._lookupsCb);
+    },
+
+    _lookupsArrived() {
+        const ta = this._acAnchor;
+        if (!ta || document.activeElement !== ta) return;
+        const ctx = this._computeContext(ta);
+        if (!this._isLookupSlot(ctx)) return;
+        if (this._menuVisible) {
+            const same = this._buildItems(ctx).map(i => i.label).join('\n') === this._items.map(i => i.label).join('\n');
+            if (!same) this._refilterMenu(ta);
+        } else if (this._wantMenu === ta) {
+            this._openMenu(ta);
+        } else {
+            // Recomputing the ghost cancels a pending reveal; keep it armed.
+            const revealing = !!this._idleTimer;
+            this._computeGhost(ta);
+            if (revealing) this._scheduleIdleReveal(ta);
+        }
+    },
+
+    _lookupItems(ctx) {
+        const list = this._lookupList();
+        let cands;
+        if (ctx.kind === 'lookup') {
+            const names = Array.from(new Set(list.map(l => l.name))).sort();
+            cands = names.map(n => {
+                const l = BQLLang.lookup(n);
+                const rows = l.row_count || 0;
+                return {
+                    kind: 'lookup', label: n,
+                    insert: this._quoteName(n, ctx.quote, true),
+                    detail: (l.kind || 'value') + ' · ' + this._formatCount(rows) + (rows === 1 ? ' row' : ' rows'),
+                    desc: l.description || (l.is_global ? 'global' : ''),
+                };
+            });
+        } else {
+            const l = list.length ? BQLLang.lookup(ctx.dict) : null;
+            if (!l) return [];
+            const cols = l.columns || [];
+            let names;
+            if (ctx.role === 'key') {
+                names = [l.key_column].concat(cols.filter(c => c.is_key && c.name !== l.key_column).map(c => c.name));
+            } else {
+                names = cols.map(c => c.name).filter(n => !ctx.listed.includes(n));
+            }
+            cands = names.filter(Boolean).map(n => ({
+                kind: 'field', label: n,
+                insert: this._quoteName(n, ctx.quote, false),
+                detail: ctx.role === 'key' ? this._keyLabel(l, n) : '',
+                desc: '',
+            }));
+        }
+        const out = [];
+        for (const c of cands) {
+            const m = this._match(c.label, ctx.partial);
+            if (!m.ok) continue;
+            out.push({ ...c, matchIndex: m.index, matchLen: ctx.partial.length, _prefix: m.prefix });
+        }
+        // Prefix matches first, otherwise the lookup's own order.
+        out.sort((a, b) => (a._prefix === b._prefix ? 0 : (a._prefix ? -1 : 1)));
+        return out.slice(0, 50);
+    },
+
+    // How a key column matches, as the Lookups page labels it.
+    _keyLabel(l, name) {
+        if (name === l.key_column) return { network: 'CIDR key', pattern: 'regex key' }[l.kind] || 'key';
+        const c = (l.columns || []).find(x => x.name === name);
+        return l.kind === 'pattern' && c && c.key_match === 'regex' ? 'regex key' : 'key';
+    },
+
+    // A lookup name is always quoted, as the docs write it; a column only when it
+    // is not a plain identifier. After a typed quote, just close it.
+    _quoteName(name, quote, always) {
+        const esc = Utils.bqlEscape(name);
+        if (quote) return esc + quote;
+        if (always || !/^[A-Za-z_]\w*$/.test(name) || /^(and|or|not)$/i.test(name)) return '"' + esc + '"';
+        return name;
     },
 
     // ===================== candidate building =====================
@@ -358,6 +552,8 @@ const Autocomplete = {
 
     _buildItems(ctx) {
         if (ctx.kind === 'comment') return [];
+        if (this._isLookupSlot(ctx)) return this._lookupItems(ctx);
+
         if (ctx.kind === 'binding') {
             const partial = ctx.partial.slice(1);
             const out = [];
@@ -411,6 +607,7 @@ const Autocomplete = {
             if (!m.ok) continue;
             out.push({ kind: 'field', label: f, insert: f, detail: 'field', desc: '', matchIndex: m.index, matchLen: partial.length, _prefix: m.prefix, _rank: rank(f) });
         }
+        if (ctx.kind === 'fieldName') return this._sortItems(out);
 
         if (window.BQLLang) {
             for (const fn of BQLLang.functions) {
@@ -455,9 +652,13 @@ const Autocomplete = {
             }
         }
 
-        // Rank: prefix matches first, then field < function < keyword, then earlier
-        // match position, then the field more logs carry, then shorter label, then
-        // alphabetical.
+        return this._sortItems(out);
+    },
+
+    // Rank: prefix matches first, then field < function < keyword, then earlier
+    // match position, then the field more logs carry, then shorter label, then
+    // alphabetical.
+    _sortItems(out) {
         const order = { binding: 0, field: 1, function: 2, keyword: 3 };
         out.sort((a, b) => {
             if (a._prefix !== b._prefix) return a._prefix ? -1 : 1;
@@ -483,6 +684,8 @@ const Autocomplete = {
         // Ignore programmatic input on a field the user is not editing (e.g.
         // loading a saved query, copy-to-query, undo/redo).
         if (document.activeElement !== textarea) { this._clearIdle(); this._hideMenu(); this._hideGhost(); return; }
+        this._acAnchor = textarea;
+        this._wantMenu = null;
 
         // If the browsable menu is open, keep it in sync with what's typed.
         if (this._menuVisible) { this._refilterMenu(textarea); return; }
@@ -517,7 +720,7 @@ const Autocomplete = {
     // being typed, or the blank start of a pipeline segment. Used to keep an
     // already-open menu alive and to gate the explicit Ctrl+Space path.
     _isCompletable(ctx) {
-        if (ctx.kind === 'value') return true;
+        if (ctx.kind === 'value' || ctx.kind === 'fieldName' || this._isLookupSlot(ctx)) return true;
         if (ctx.partial && ctx.partial.length >= 1) return true;
         return !!ctx.afterPipe;
     },
@@ -527,7 +730,7 @@ const Autocomplete = {
     // `field=`) or a partial token. A blank pipeline segment or bare caret never
     // auto-pops; Ctrl+Space still summons the full list there.
     _shouldAutoReveal(ctx) {
-        if (ctx.kind === 'value') return true;
+        if (ctx.kind === 'value' || this._isLookupSlot(ctx)) return true;
         return !!(ctx.partial && ctx.partial.length >= 1);
     },
 
@@ -545,19 +748,25 @@ const Autocomplete = {
 
         const ctx = this._computeContext(textarea);
         // Need something to extend: a partial token, or a committed field= value.
-        if (ctx.kind !== 'value' && ctx.partial.length < 1) return;
+        if (ctx.kind !== 'value' && !this._isLookupSlot(ctx) && ctx.partial.length < 1) return;
 
-        const items = this._buildItems(ctx);
+        const pick = this._pickGhost(ctx, this._buildItems(ctx));
+        if (pick) {
+            this._ghost = { suffix: pick.suffix, ctx, item: pick.item, anchor: textarea };
+            this._acAnchor = textarea;
+            this._renderGhost(textarea, pick.suffix);
+        }
+    },
+
+    _pickGhost(ctx, items) {
+        // Before anything is typed in a lookup slot, only an unambiguous answer is worth showing.
+        if (this._isLookupSlot(ctx) && !ctx.partial && items.length !== 1) return null;
         for (const it of items) {
             if (!it._prefix) continue; // ghost is a suffix, so prefix matches only
             const suffix = this._ghostSuffix(ctx, it);
-            if (suffix) {
-                this._ghost = { suffix, ctx, item: it, anchor: textarea };
-                this._acAnchor = textarea;
-                this._renderGhost(textarea, suffix);
-                return;
-            }
+            if (suffix) return { item: it, suffix };
         }
+        return null;
     },
 
     // The text to append after the caret to complete `item`, or null when the
@@ -634,6 +843,7 @@ const Autocomplete = {
         if (document.activeElement !== textarea) return;
         const ctx = this._computeContext(textarea);
         const items = this._buildItems(ctx);
+        this._wantMenu = !items.length && this._isLookupSlot(ctx) ? textarea : null;
         if (!items.length) return;
         this._ctx = ctx;
         this._items = items;
@@ -676,6 +886,7 @@ const Autocomplete = {
             case 'value': return { glyph: '"', cls: 'ac-icon-value' };
             case 'keyword': return { glyph: '&&', cls: 'ac-icon-kw' };
             case 'binding': return { glyph: '&', cls: 'ac-icon-binding' };
+            case 'lookup': return { glyph: '≡', cls: 'ac-icon-lookup' };
             default: return { glyph: '*', cls: '' };
         }
     },
