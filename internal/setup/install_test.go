@@ -154,3 +154,28 @@ func TestPullKeepsLocalDevImage(t *testing.T) {
 		}
 	}
 }
+
+// A Postgres migration that fails leaves the schema behind the app it is about to
+// serve, so the install must fail with the cause and say how to retry.
+func TestRunInstallFailsOnPostgresMigration(t *testing.T) {
+	all, err := LoadMigrations(postgresMigrations, "migrations/postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := all[len(all)-1]
+	dir := filepath.Join(t.TempDir(), "bifract")
+	newFakeExec(t,
+		fakeRule{Match: []string{"inspect"}, Stdout: []byte("healthy\n")},
+		fakeRule{Match: []string{"SELECT COALESCE(MAX(number), 0)"}, Stdout: pgOut(last.Number - 1)},
+		fakeRule{Match: []string{last.SQL}, Stdout: []byte("ERROR:  permission denied for table q\n"), Exit: 1},
+	)
+	stubPortCheck(t, nil)
+
+	captureStdout(t, func() { err = RunInstall(InstallOptions{ConfigPath: writeInstallFile(t, dir)}) })
+	if err == nil || !strings.Contains(err.Error(), "permission denied for table q") {
+		t.Fatalf("err = %v, want the migration failure with its cause", err)
+	}
+	if !strings.Contains(err.Error(), "bifract --upgrade") {
+		t.Errorf("err does not say how to retry: %v", err)
+	}
+}

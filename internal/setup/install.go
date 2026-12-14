@@ -145,16 +145,8 @@ func RunInstall(opts InstallOptions) error {
 
 	// Run any Postgres migrations beyond the baseline. The app applies the
 	// ClickHouse schema itself at startup.
-	printStep("Running database migrations...")
-	pgApplied, err := RunPostgresMigrations(docker, "bifract", "bifract")
-	if err != nil {
-		printWarn(fmt.Sprintf("Postgres migration: %v", err))
-	} else if pgApplied > 0 {
-		printDone(fmt.Sprintf("Applied %d Postgres migration(s)", pgApplied))
-	}
-
-	if pgApplied == 0 {
-		printDone("No additional migrations needed")
+	if err := migratePostgres(docker); err != nil {
+		return fmt.Errorf("%w\n  Bifract is installed at %s but its database is not current", err, cfg.InstallDir)
 	}
 
 	// Generate initial client cert for mTLS

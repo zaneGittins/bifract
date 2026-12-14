@@ -68,7 +68,7 @@ func runUpgrade(t *testing.T, dir string) (string, error) {
 
 // composeUpFails stops an upgrade at the restart, after everything it writes,
 // and before the health check's real-time polling.
-var composeUpFails = fakeRule{Cmd: "docker", Match: []string{"compose up -d"}, Stdout: []byte("boom"), Exit: 1}
+var composeUpFails = fakeRule{Cmd: "docker", Match: []string{"compose up -d --remove-orphans"}, Stdout: []byte("boom"), Exit: 1}
 
 func TestRunUpgradePreservesInstall(t *testing.T) {
 	cfg := installedConfig(t)
@@ -148,13 +148,13 @@ func TestRunUpgradePreservesInstall(t *testing.T) {
 		order = append(order, c.joined())
 	}
 	joined := strings.Join(order, "\n")
-	pull, down, up := strings.Index(joined, "compose pull"), strings.Index(joined, "compose down"), strings.Index(joined, "compose up -d")
+	pull, down, up := strings.Index(joined, "compose pull"), strings.Index(joined, "compose down"), strings.Index(joined, "compose up -d --remove-orphans")
 	if pull < 0 || !(pull < down && down < up) {
 		t.Errorf("want pull, down, up in that order; calls:\n%s", joined)
 	}
-	// The containers were not running, so nothing may have been exec'd into them.
-	if strings.Contains(joined, "compose exec") {
-		t.Errorf("exec'd into stopped containers:\n%s", joined)
+	// ClickHouse is external, so nothing may have been exec'd into a ClickHouse container.
+	if strings.Contains(joined, "clickhouse-client") {
+		t.Errorf("exec'd into a ClickHouse container that does not exist:\n%s", joined)
 	}
 }
 
@@ -211,10 +211,149 @@ func TestRunUpgradeSkipsWhenCurrent(t *testing.T) {
 			if readFile(t, cfg.InstallDir, ".env") != before {
 				t.Error(".env rewritten although the install is not older than this binary")
 			}
-			if len(fake.calls()) != 0 {
-				t.Errorf("ran docker: %+v", fake.calls())
+			if calls := dockerCalls(fake); calls != "compose ps --status running -q" {
+				t.Errorf("docker calls on a stopped, current install:\n%s", calls)
 			}
 		})
+	}
+}
+
+// An install whose migrations failed records the new version all the same, so the
+// next --upgrade is the retry: it must apply what is pending, not report success.
+func TestRunUpgradeWhenCurrentAppliesPendingMigrations(t *testing.T) {
+	all, err := LoadMigrations(postgresMigrations, "migrations/postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := all[len(all)-1]
+	setVersion(t, "v1.2.0")
+	cfg := installedConfig(t)
+	writeComposeInstall(t, cfg, "v1.2.0", nil)
+	ledger := fakeRule{Match: []string{"SELECT COALESCE(MAX(number), 0)"}, Stdout: pgOut(last.Number - 1)}
+
+	t.Run("applied", func(t *testing.T) {
+		fake := newFakeExec(t, runningStack, ledger)
+		out, err := runUpgrade(t, cfg.InstallDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(strings.Join(fake.sql(), "\n"), fmt.Sprintf("VALUES (%d, '%s')", last.Number, last.Name)) {
+			t.Errorf("pending migration %s not applied", last.Name)
+		}
+		if !strings.Contains(out, "Already up to date") {
+			t.Errorf("output:\n%s", out)
+		}
+	})
+
+	t.Run("failed", func(t *testing.T) {
+		newFakeExec(t, runningStack, ledger,
+			fakeRule{Match: []string{last.SQL}, Stdout: []byte("ERROR:  relation \"x\" does not exist\n"), Exit: 1})
+		out, err := runUpgrade(t, cfg.InstallDir)
+		if err == nil || !strings.Contains(err.Error(), `relation "x" does not exist`) {
+			t.Fatalf("err = %v, want the migration failure with its cause", err)
+		}
+		if strings.Contains(out, "Already up to date") {
+			t.Errorf("reported up to date with a failed migration:\n%s", out)
+		}
+	})
+}
+
+// A failed Postgres migration stops the upgrade before anything is rewritten, so
+// the install still names its old version and rerunning --upgrade retries it.
+func TestRunUpgradeFailedMigrationIsRetried(t *testing.T) {
+	all, err := LoadMigrations(postgresMigrations, "migrations/postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := all[len(all)-1]
+	cfg := installedConfig(t)
+	writeComposeInstall(t, cfg, "v0.9.0", nil)
+	before := readFile(t, cfg.InstallDir, ".env")
+	fake := newFakeExec(t, append([]fakeRule{
+		{Match: []string{last.SQL}, Stdout: []byte("ERROR:  column \"y\" of relation \"z\" already exists\n"), Exit: 1},
+		{Match: []string{"SELECT COALESCE(MAX(number), 0)"}, Stdout: pgOut(last.Number - 1)},
+	}, runningUpgradeRules(t, "toDate(ingest_timestamp)")...)...)
+
+	_, err = runUpgrade(t, cfg.InstallDir)
+	if err == nil || !strings.Contains(err.Error(), last.Name) || !strings.Contains(err.Error(), `column "y" of relation "z" already exists`) {
+		t.Fatalf("err = %v, want the failed migration and its cause", err)
+	}
+	if !strings.Contains(err.Error(), "--upgrade") {
+		t.Errorf("err does not say how to retry: %v", err)
+	}
+	if readFile(t, cfg.InstallDir, ".env") != before {
+		t.Error(".env rewritten by an upgrade whose migrations failed")
+	}
+	for _, c := range fake.calls() {
+		if strings.Contains(c.joined(), "compose pull") || strings.Contains(c.joined(), "compose down") {
+			t.Errorf("continued past the failed migration: docker %s", c.joined())
+		}
+	}
+}
+
+// With the stack stopped, the upgrade starts Postgres alone to migrate it rather than
+// skipping migrations it would then never run.
+func TestRunUpgradeStoppedStackStillMigrates(t *testing.T) {
+	all, err := LoadMigrations(postgresMigrations, "migrations/postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := all[len(all)-1]
+	cfg := installedConfig(t)
+	writeComposeInstall(t, cfg, "v0.9.0", nil)
+	fake := newFakeExec(t, composeUpFails,
+		fakeRule{Match: []string{"SELECT COALESCE(MAX(number), 0)"}, Stdout: pgOut(last.Number - 1)})
+
+	if _, err := runUpgrade(t, cfg.InstallDir); err == nil || !strings.Contains(err.Error(), "docker compose up") {
+		t.Fatalf("err = %v", err)
+	}
+	calls := dockerCalls(fake)
+	start := strings.Index(calls, "compose up -d --wait postgres")
+	migrate := strings.Index(calls, last.Name)
+	if start < 0 || migrate < start {
+		t.Errorf("Postgres not started before migrating:\n%s", calls)
+	}
+}
+
+// The app owns the ClickHouse schema: it migrates at startup, in order with its own
+// view state, which a migration replayed from outside cannot see.
+func TestRunUpgradeLeavesClickHouseSchemaToTheApp(t *testing.T) {
+	cfg := installedConfig(t)
+	writeComposeInstall(t, cfg, "v0.9.0", nil)
+	fake := newFakeExec(t, runningUpgradeRules(t, "toDate(ingest_timestamp)")...)
+
+	runUpgrade(t, cfg.InstallDir)
+	for _, s := range fake.sql() {
+		if strings.Contains(s, "logs._bifract_migrations") {
+			t.Errorf("CLI touched the ClickHouse migration ledger: %s", s)
+		}
+	}
+}
+
+// A failed pull leaves the old containers running; the old config goes back with
+// them, so the install does not claim a version it is not running.
+func TestRunUpgradePullFailureRestoresConfig(t *testing.T) {
+	cfg := installedConfig(t)
+	writeComposeInstall(t, cfg, "v0.9.0", nil)
+	before := map[string]string{}
+	for _, f := range []string{".env", "docker-compose.yml"} {
+		before[f] = readFile(t, cfg.InstallDir, f)
+	}
+	before["Caddyfile"] = readFile(t, cfg.InstallDir, "caddy", "Caddyfile")
+	newFakeExec(t, append([]fakeRule{{Match: []string{"compose pull"}, Exit: 1}},
+		runningUpgradeRules(t, "toDate(ingest_timestamp)")...)...)
+
+	if _, err := runUpgrade(t, cfg.InstallDir); err == nil || !strings.Contains(err.Error(), "pull") {
+		t.Fatalf("err = %v, want the pull failure", err)
+	}
+	for f, want := range before {
+		path := filepath.Join(cfg.InstallDir, f)
+		if f == "Caddyfile" {
+			path = filepath.Join(cfg.InstallDir, "caddy", f)
+		}
+		if readFile(t, path) != want {
+			t.Errorf("%s not restored after the failed pull", f)
+		}
 	}
 }
 
@@ -257,21 +396,6 @@ func runningUpgradeRules(t *testing.T, partitionKey string) []fakeRule {
 		{Cmd: "docker", Match: []string{"SELECT partition_key FROM system.tables"}, Stdout: []byte(partitionKey + "\n")},
 		{Cmd: "docker", Match: []string{"SELECT COALESCE(MAX(number), 0)"}, Stdout: pgOut(pg[len(pg)-1].Number)},
 		{Cmd: "docker", Match: []string{storage.ModelIDsQuery}, Stdout: []byte("m1\n")},
-	}
-}
-
-// The app owns the ClickHouse schema: it migrates at startup, in order with its own
-// view state, which a migration replayed from outside cannot see.
-func TestRunUpgradeLeavesClickHouseSchemaToTheApp(t *testing.T) {
-	cfg := installedConfig(t)
-	writeComposeInstall(t, cfg, "v0.9.0", nil)
-	fake := newFakeExec(t, runningUpgradeRules(t, "toDate(ingest_timestamp)")...)
-
-	runUpgrade(t, cfg.InstallDir)
-	for _, s := range fake.sql() {
-		if strings.Contains(s, "logs._bifract_migrations") {
-			t.Errorf("CLI touched the ClickHouse migration ledger: %s", s)
-		}
 	}
 }
 

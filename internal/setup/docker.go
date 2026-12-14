@@ -39,6 +39,12 @@ func (d *DockerOps) Up() (string, error) {
 	return string(out), err
 }
 
+// StartPostgres starts only the postgres service and waits for its health check.
+func (d *DockerOps) StartPostgres() (string, error) {
+	out, err := d.compose("up", "-d", "--wait", "postgres").CombinedOutput()
+	return string(out), err
+}
+
 func (d *DockerOps) Down() (string, error) {
 	out, err := d.compose("down", "--remove-orphans").CombinedOutput()
 	return string(out), err
