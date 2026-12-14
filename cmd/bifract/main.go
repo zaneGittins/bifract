@@ -294,8 +294,11 @@ func main() {
 	}
 
 	// Self-update: check for newer bifract before upgrading
-	if upgradeMode && !skipSelfUpdate {
-		setup.SelfUpdate(os.Args)
+	if (upgradeMode || upgradeK8sMode) && !skipSelfUpdate {
+		if err := setup.SelfUpdate(os.Args); err != nil {
+			fmt.Fprintf(os.Stderr, "\n%s %v\n", setup.ErrorStyle.Render("Error:"), err)
+			os.Exit(1)
+		}
 	}
 
 	// K8s install/upgrade and client cert generation do not require Docker
