@@ -158,9 +158,8 @@ func TestGetLogFieldsByIDDirect(t *testing.T) {
 	if q := shard.Queried()[0]; !strings.Contains(q, "FROM logs PREWHERE") || !strings.Contains(q, "fractal_id = ?") {
 		t.Errorf("direct query = %q", q)
 	}
-	// raw_log is never on the shard: it comes from the fan-out table.
-	if !strings.Contains(strings.Join(pooled.Queried(), "\n"), "FROM logs_raw_distributed") {
-		t.Error("raw_log must be read through logs_raw_distributed")
+	if strings.Contains(strings.Join(pooled.Queried(), "\n"), "logs_raw") {
+		t.Error("the fields lookup must not fan out to logs_raw")
 	}
 
 	c, pooled = newShardedClient()
@@ -169,6 +168,16 @@ func TestGetLogFieldsByIDDirect(t *testing.T) {
 	got, err = c.GetLogFieldsByIDDirect(context.Background(), "L1", time.Unix(1, 0), "", 2)
 	if err != nil || got["log_id"] != "L1" {
 		t.Fatalf("fallback = %v, %v", got, err)
+	}
+}
+
+// A logs_raw row is not co-located with its logs row, so the original is always
+// read through the fan-out table.
+func TestGetRawLogFansOut(t *testing.T) {
+	c, pooled := newShardedClient()
+	pooled.On("FROM logs_raw_distributed", fakedb.Strs("raw_log", "<raw>"))
+	if got, err := c.GetRawLog(context.Background(), "L1", time.Unix(1, 0), "F1"); err != nil || got != "<raw>" {
+		t.Fatalf("got %q, %v", got, err)
 	}
 }
 

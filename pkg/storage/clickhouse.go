@@ -180,7 +180,7 @@ func (c *ClickHouseClient) RawWriteTable() string {
 	return c.topo.Table("logs_raw")
 }
 
-// RawReadTable returns the table for raw_log point lookups (detail "Raw" tab,
+// RawReadTable returns the table for raw_log point lookups (detail original view,
 // normalizer preview). In cluster mode this is logs_raw_distributed: a raw_log row
 // is placed independently of its logs row (separate rand() distribution), so it is
 // not co-located on any one shard and must be read via the fan-out table.
@@ -1609,8 +1609,8 @@ func (e LogEntry) IngestTime() time.Time {
 }
 
 // insertRawLogs writes the pre-normalization raw_log into the logs_raw side table.
-// Best-effort: failures are logged, not returned, since logs_raw only backs the detail
-// "Raw" tab and normalizer preview. Rows with an empty raw_log are skipped.
+// Best-effort: failures are logged, not returned, since logs_raw only backs the
+// detail original view and normalizer preview. Rows with an empty raw_log are skipped.
 func (c *ClickHouseClient) insertRawLogs(ctx context.Context, logs []LogEntry) {
 	// PrepareBatch is a server round trip (it sends the INSERT and reads back the
 	// block header), so skip it when there is nothing to write.
@@ -2399,8 +2399,8 @@ func (c *ClickHouseClient) GetLogByTimestamp(ctx context.Context, timestamp time
 	}
 
 	// norm_log (retained) is the display source so comment/permalink views keep working
-	// after raw_log ages out of its TTL window. The original raw_log is only fetched by
-	// the manual detail-panel Raw tab (GetLogFieldsByID/Direct).
+	// after raw_log ages out of its TTL window. The original is fetched only on demand
+	// (GetRawLog).
 	query := fmt.Sprintf(
 		"SELECT timestamp, log_id, norm_log AS fields, fractal_id, ingest_timestamp FROM %s WHERE log_id = ?",
 		c.ReadTable())
@@ -2572,44 +2572,37 @@ func (c *ClickHouseClient) GetLogFieldsByID(ctx context.Context, logID string, t
 	entry := map[string]interface{}{
 		"log_id":           resLogID,
 		"fractal_id":       logFractalID,
-		"raw_log":          c.fetchRawLog(ctx, logID, ts, fractalID),
 		"fields":           flds,
 		"ingest_timestamp": ingestTS.UTC().Format(chRowTimeLayout),
 	}
 	return entry, nil
 }
 
-// fetchRawLog returns the pre-normalization raw_log for one row from logs_raw, or ""
-// when it is absent (outside the 7-day window) or unreadable. Best-effort: the detail
-// "Raw" tab renders an "unavailable" placeholder for an empty result. Always reads via
-// RawReadTable (the distributed fan-out in cluster mode) because a raw_log row is not
-// co-located with its logs row on any single shard.
-func (c *ClickHouseClient) fetchRawLog(ctx context.Context, logID string, ts time.Time, fractalID string) string {
-	query := fmt.Sprintf(
-		"SELECT raw_log FROM %s WHERE log_id = ? AND timestamp = toDateTime64(?, 3, 'UTC')",
-		c.RawReadTable())
-	args := []interface{}{logID, ts.UTC().Format("2006-01-02 15:04:05.000")}
-	if fractalID != "" {
-		query += " AND fractal_id = ?"
-		args = append(args, fractalID)
+// GetRawLog returns the pre-normalization original of one log from logs_raw, or ""
+// once it has aged out of its retention window. It is read only on demand (the
+// detail panel's "original" view), never with the normalized lookup. A logs_raw row
+// is not co-located with its logs row, so this always reads through RawReadTable.
+// fractalID is required: callers pass a session-validated scope.
+func (c *ClickHouseClient) GetRawLog(ctx context.Context, logID string, ts time.Time, fractalID string) (string, error) {
+	if logID == "" || ts.IsZero() || fractalID == "" {
+		return "", fmt.Errorf("log_id, timestamp and fractal_id are required")
 	}
-	query += " LIMIT 1"
-
-	rows, err := c.QueryRows(ctx, query, args...)
+	query := fmt.Sprintf(
+		"SELECT raw_log FROM %s WHERE log_id = ? AND timestamp = toDateTime64(?, 3, 'UTC') AND fractal_id = ? LIMIT 1",
+		c.RawReadTable())
+	rows, err := c.QueryRows(ctx, query, logID, ts.UTC().Format("2006-01-02 15:04:05.000"), fractalID)
 	if err != nil {
-		log.Printf("[fetchRawLog] logs_raw lookup for %s failed: %v", logID, err)
-		return ""
+		return "", fmt.Errorf("failed to query raw log: %w", err)
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		return ""
+		return "", rows.Err()
 	}
 	var raw string
 	if err := rows.Scan(&raw); err != nil {
-		log.Printf("[fetchRawLog] logs_raw scan for %s failed: %v", logID, err)
-		return ""
+		return "", fmt.Errorf("failed to scan raw log: %w", err)
 	}
-	return raw
+	return raw, nil
 }
 
 // loadShardHosts populates (once) and returns the shard_num -> host:port map
@@ -2932,11 +2925,9 @@ func (c *ClickHouseClient) GetLogFieldsByIDDirect(ctx context.Context, logID str
 	if normalizer != "" {
 		flds["_normalizer"] = normalizer
 	}
-	// raw_log is not on this shard's logs table anymore; read it from logs_raw (fan-out).
 	entry := map[string]interface{}{
 		"log_id":           resLogID,
 		"fractal_id":       logFractalID,
-		"raw_log":          c.fetchRawLog(ctx, logID, ts, fractalID),
 		"fields":           flds,
 		"ingest_timestamp": ingestTS.UTC().Format(chRowTimeLayout),
 	}

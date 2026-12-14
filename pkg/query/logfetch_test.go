@@ -24,6 +24,8 @@ type logLookup struct {
 	fractal string // the stored row's fractal_id; "-" means no such row
 	err     error
 	args    [][]any
+	raw     fakedb.CHResult // logs_raw's answer
+	rawArgs [][]any
 }
 
 func (l *logLookup) install(e *testEnv) {
@@ -34,7 +36,8 @@ func (l *logLookup) install(e *testEnv) {
 		case strings.Contains(sql, "FROM system.columns"):
 			return fakedb.CHResult{}, true // no type hints
 		case strings.Contains(sql, "SELECT raw_log FROM logs_raw"):
-			return fakedb.Strs("raw_log", "<13>raw line"), true
+			l.rawArgs = append(l.rawArgs, args)
+			return l.raw, true
 		case strings.Contains(sql, "WHERE log_id = ?"), strings.Contains(sql, "PREWHERE log_id = ?"):
 			l.args = append(l.args, args)
 			if l.err != nil {
@@ -177,7 +180,8 @@ func TestHandleGetLogFields(t *testing.T) {
 	}
 	viewer := ctxVals{"user": testViewer, "selected_fractal": "f1"}
 
-	t.Run("reads the pruned row with its raw text", func(t *testing.T) {
+	// The original is not part of this answer: it is a separate, on-demand read.
+	t.Run("reads the pruned row without the original", func(t *testing.T) {
 		e := newTestEnv(t, 1000)
 		l := &logLookup{fractal: "f1"}
 		l.install(e)
@@ -185,14 +189,14 @@ func TestHandleGetLogFields(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 		}
-		var resp struct {
-			Fields   map[string]interface{} `json:"fields"`
-			RawLog   string                 `json:"raw_log"`
-			IngestTS string                 `json:"ingest_timestamp"`
-		}
+		var resp map[string]interface{}
 		json.Unmarshal(rec.Body.Bytes(), &resp)
-		if resp.Fields["user"] != "ana" || resp.Fields["_normalizer"] != "winlog@3" || resp.RawLog != "<13>raw line" || resp.IngestTS != "2026-10-01 12:00:01.000" {
+		fields, _ := resp["fields"].(map[string]interface{})
+		if fields["user"] != "ana" || fields["_normalizer"] != "winlog@3" || resp["ingest_timestamp"] != "2026-10-01 12:00:01.000" {
 			t.Errorf("resp = %+v", resp)
+		}
+		if _, ok := resp["raw_log"]; ok || len(l.rawArgs) != 0 {
+			t.Errorf("raw_log present = %v, raw reads = %d; want neither", ok, len(l.rawArgs))
 		}
 		if !l.boundFractal("f1") || !l.boundFractal("2026-10-01 12:00:00.123") {
 			t.Errorf("lookup args = %v", l.args)
@@ -230,6 +234,74 @@ func TestHandleGetLogFields(t *testing.T) {
 		e.set(func(e *testEnv) { e.defaultFractal = "" })
 		rec := get(e, "log_id=L1&timestamp="+ts+"&fractal_id=f1", ctxVals{"user": testViewer})
 		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("got %d %s", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func TestHandleGetLogRaw(t *testing.T) {
+	const ts = "2026-10-01%2012:00:00.123"
+	get := func(e *testEnv, query string, vals ctxVals) *httptest.ResponseRecorder {
+		r := testRequest(http.MethodGet, "", vals)
+		r.URL.RawQuery = query
+		rec := httptest.NewRecorder()
+		e.h.HandleGetLogRaw(rec, r)
+		return rec
+	}
+	viewer := ctxVals{"user": testViewer, "selected_fractal": "f1"}
+	rawOf := func(rec *httptest.ResponseRecorder) (string, bool) {
+		var resp map[string]interface{}
+		json.Unmarshal(rec.Body.Bytes(), &resp)
+		raw, ok := resp["raw_log"].(string)
+		return raw, ok
+	}
+
+	t.Run("reads the original within the scoped fractal", func(t *testing.T) {
+		e := newTestEnv(t, 1000)
+		l := &logLookup{raw: fakedb.Strs("raw_log", "<13>raw line")}
+		l.install(e)
+		rec := get(e, "log_id=L1&timestamp="+ts+"&fractal_id=f1", viewer)
+		if raw, _ := rawOf(rec); rec.Code != http.StatusOK || raw != "<13>raw line" {
+			t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+		}
+		if len(l.rawArgs) != 1 || l.rawArgs[0][2] != "f1" || l.rawArgs[0][1] != "2026-10-01 12:00:00.123" {
+			t.Errorf("raw args = %v", l.rawArgs)
+		}
+	})
+
+	t.Run("aged out reads as empty, not an error", func(t *testing.T) {
+		e := newTestEnv(t, 1000)
+		(&logLookup{}).install(e)
+		rec := get(e, "log_id=L1&timestamp="+ts+"&fractal_id=f1", viewer)
+		if raw, ok := rawOf(rec); rec.Code != http.StatusOK || !ok || raw != "" {
+			t.Errorf("got %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("a fractal outside the session is refused before any read", func(t *testing.T) {
+		e := newTestEnv(t, 1000)
+		l := &logLookup{raw: fakedb.Strs("raw_log", "secret")}
+		l.install(e)
+		rec := get(e, "log_id=L1&timestamp="+ts+"&fractal_id=f2", viewer)
+		if rec.Code != http.StatusNotFound || len(l.rawArgs) != 0 {
+			t.Errorf("got %d %s after %d reads", rec.Code, rec.Body.String(), len(l.rawArgs))
+		}
+	})
+
+	t.Run("bad requests", func(t *testing.T) {
+		e := newTestEnv(t, 1000)
+		(&logLookup{}).install(e)
+		for _, q := range []string{"timestamp=" + ts + "&fractal_id=f1", "log_id=L1&fractal_id=f1", "log_id=L1&timestamp=" + ts} {
+			if rec := get(e, q, viewer); rec.Code != http.StatusBadRequest {
+				t.Errorf("%s: got %d %s", q, rec.Code, rec.Body.String())
+			}
+		}
+	})
+
+	t.Run("read fails", func(t *testing.T) {
+		e := newTestEnv(t, 1000)
+		(&logLookup{raw: fakedb.CHResult{Err: errors.New("boom")}}).install(e)
+		if rec := get(e, "log_id=L1&timestamp="+ts+"&fractal_id=f1", viewer); rec.Code != http.StatusInternalServerError {
 			t.Errorf("got %d %s", rec.Code, rec.Body.String())
 		}
 	})

@@ -42,6 +42,8 @@ func handlerQueryReads(t *testing.T) map[string]map[string]bool {
 			for _, line := range strings.Split(string(data), "\n") {
 				if m := handlerDeclRe.FindStringSubmatch(line); m != nil {
 					fn = pkg + "." + m[1]
+				} else if strings.HasPrefix(line, "func ") {
+					fn = "" // a helper's reads are not its preceding handler's
 				}
 				if fn == "" {
 					continue

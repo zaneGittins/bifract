@@ -13,6 +13,46 @@ const Utils = {
         return (names || []).filter(n => !Utils.HIDDEN_ROW_FIELDS.includes(n));
     },
 
+    // Storage bookkeeping a row carries beside its event. log_id and fractal_id are
+    // assigned at insert, so an event that kept them would be tied to the row it was
+    // copied from; _normalizer is the detail lookup's synthetic stamp.
+    EVENT_BOOKKEEPING: new Set(['log_id', 'fractal_id', 'ingest_timestamp', '_ingest_timestamp',
+        'norm_log', 'raw_log', 'normalizer', '_normalizer', '_shard_num', 'fields', '_all_fields']),
+
+    // The normalized event a result row holds: the fields BQL and alert rules match
+    // on, in the shape alert tests take. Loaded fields win, then the norm_log blob; a
+    // projection (table(), groupby()) has neither, so its own columns are the event.
+    // Keys are sorted with timestamp first so display and copy read the same. Nested
+    // values pass through: the server flattens them as it does on ingest.
+    normalizedEvent(row) {
+        if (!row || typeof row !== 'object') return null;
+        const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+
+        let fields = isObj(row.fields) && Object.keys(row.fields).length ? row.fields
+            : isObj(row._all_fields) && Object.keys(row._all_fields).length ? row._all_fields
+            : null;
+        if (!fields && typeof row.norm_log === 'string' && row.norm_log.trim()) {
+            try {
+                const parsed = JSON.parse(row.norm_log);
+                if (isObj(parsed)) fields = parsed;
+            } catch (e) { /* fall through to the row */ }
+        }
+        if (!fields) fields = row;
+
+        const out = {};
+        const keys = Object.keys(fields).sort((a, b) =>
+            a === 'timestamp' ? -1 : b === 'timestamp' ? 1 : a.localeCompare(b));
+        for (const k of keys) {
+            const v = fields[k];
+            if (Utils.EVENT_BOOKKEEPING.has(k) || k.startsWith('_chain_')) continue;
+            if (v === null || v === undefined || v === '') continue;
+            out[k] = v;
+        }
+        // Rules that order events (chain) read the event's own time.
+        if (row.timestamp && !out.timestamp) return { timestamp: row.timestamp, ...out };
+        return Object.keys(out).length ? out : null;
+    },
+
     formatDateTimeLocal(date) {
         const year = date.getFullYear();
         const month = String(date.getMonth() + 1).padStart(2, '0');

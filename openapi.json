@@ -21144,6 +21144,83 @@
         "x-bifract-access": "viewer"
       }
     },
+    "/api/v1/logs/raw": {
+      "get": {
+        "operationId": "get_api_v1_logs_raw",
+        "summary": "Return one log's original, pre-normalization text while it is retained.",
+        "description": "Requires the viewer role on the fractal or prism in scope.",
+        "tags": [
+          "logs"
+        ],
+        "parameters": [
+          {
+            "name": "fractal_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "log_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timestamp",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "description": "Any JSON value."
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.Response_interface{}"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.Response_interface{}"
+                }
+              }
+            }
+          }
+        },
+        "x-bifract-access": "viewer"
+      }
+    },
     "/api/v1/logs/recent": {
       "get": {
         "operationId": "get_api_v1_logs_recent",
