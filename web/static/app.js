@@ -1383,10 +1383,18 @@ const App = {
         const n = q.length;
         let dParen = 0, dBracket = 0, dBrace = 0;
         let prevNonSpace = '';
+        const comments = Utils.bqlComments(q);
 
         while (i < n) {
             const ch = q[i];
 
+            while (comments.length && comments[0][0] < i) comments.shift();
+            if (comments.length && comments[0][0] === i) {
+                const [, end] = comments.shift();
+                buf += q.slice(i, end);
+                i = end;
+                continue;
+            }
             if (ch === '"' || ch === "'") {
                 const quote = ch;
                 buf += ch; i++;
@@ -1397,10 +1405,6 @@ const App = {
                     i++;
                 }
                 prevNonSpace = quote;
-                continue;
-            }
-            if (ch === '/' && q[i + 1] === '/') { // line comment
-                while (i < n && q[i] !== '\n') { buf += q[i]; i++; }
                 continue;
             }
             if (ch === '/' && isRegexStart(prevNonSpace)) { // regex literal

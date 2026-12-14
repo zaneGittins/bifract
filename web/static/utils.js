@@ -104,6 +104,72 @@ const Utils = {
         return '"' + this.bqlEscape(text) + '"';
     },
 
+    // The [start, end) offsets of each // comment in a query, read as the server reads
+    // them (pkg/parser StripComments): a // that begins the query or follows whitespace,
+    // outside a string or regex, runs to the end of its line.
+    bqlComments(text) {
+        const s = String(text == null ? '' : text);
+        const spans = [];
+        if (!s.includes('//')) return spans;
+        const isSpace = (c) => /\s/.test(c);
+        const startsWord = (c) => /[\p{L}\p{Nd}_]/u.test(c);
+        const inWord = (c) => /[\p{L}\p{Nd}_.*-]/u.test(c);
+        // Whether the last token ends an operand, after which a '/' divides.
+        let operand = false;
+        let i = 0;
+        while (i < s.length) {
+            const c = s[i];
+            if (isSpace(c)) {
+                i++;
+            } else if (c === '/' && s[i + 1] === '/' && (i === 0 || isSpace(s[i - 1]))) {
+                const start = i;
+                while (i < s.length && s[i] !== '\n' && s[i] !== '\r') i++;
+                spans.push([start, i]);
+            } else if (c === '"' || c === "'") {
+                for (i++; i < s.length && s[i] !== c; i++) if (s[i] === '\\') i++;
+                i++;
+                operand = false;
+            } else if (c === '/') {
+                if (s[i + 1] === '/') i += 2;
+                else if (operand) i++;
+                else {
+                    let inClass = false;
+                    for (i++; i < s.length; i++) {
+                        if (s[i] === '\\') i++;
+                        else if (s[i] === '[') inClass = true;
+                        else if (s[i] === ']') inClass = false;
+                        else if (s[i] === '/' && !inClass) break;
+                    }
+                    for (i++; i < s.length && 'igm'.includes(s[i]); i++);
+                }
+                operand = false;
+            } else if (startsWord(c)) {
+                const from = i;
+                while (i < s.length && inWord(s[i])) i++;
+                operand = !/^(and|or|not)$/i.test(s.slice(from, i));
+            } else {
+                operand = c === ')' || c === ']' || c === ':';
+                i++;
+            }
+        }
+        return spans;
+    },
+
+    // The query with each comment blanked to spaces, so every offset still lines up.
+    bqlStripComments(text) {
+        let s = String(text == null ? '' : text);
+        for (const [a, b] of this.bqlComments(s).reverse()) s = s.slice(0, a) + ' '.repeat(b - a) + s.slice(b);
+        return s;
+    },
+
+    // Whether the query's last text is a comment, which would swallow anything appended
+    // on the same line.
+    bqlEndsInComment(text) {
+        const s = String(text == null ? '' : text);
+        const spans = this.bqlComments(s);
+        return spans.length > 0 && spans[spans.length - 1][1] >= s.trimEnd().length;
+    },
+
     // Escape for use in HTML attributes (data-*, title, etc.)
     escapeAttr(text) {
         if (typeof text !== 'string') return '';
