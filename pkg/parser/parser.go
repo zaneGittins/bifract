@@ -348,9 +348,9 @@ func (p *Parser) atFilterStart() bool {
 }
 
 // parseCommandOrFilter reads a step that is a command or a filter. A call is a
-// command unless it is a condition: a filter command such as in() or cidr(), an
-// expression, or any call that NOT precedes or an AND/OR follows, which compiles
-// as a condition or reports that it is not one.
+// command unless it is a condition: a filter call such as in(), cidr() or match()
+// without include=, an expression, or any call that NOT precedes or an AND/OR
+// follows, which compiles as a condition or reports that it is not one.
 func (p *Parser) parseCommandOrFilter(pipeline *PipelineNode) (Step, error) {
 	start := p.pos
 	negate := false
@@ -364,7 +364,7 @@ func (p *Parser) parseCommandOrFilter(pipeline *PipelineNode) (Step, error) {
 			return Step{}, err
 		}
 		cmd.Negate = negate
-		if t := p.current().Type; !negate && !isFilterCommand(cmd.Name) && t != TokenAnd && t != TokenOr {
+		if t := p.current().Type; !negate && !isFilterCall(*cmd) && t != TokenAnd && t != TokenOr {
 			return Step{Command: cmd}, nil
 		}
 		cond, err := p.parseFilter(&Condition{Command: cmd})
@@ -866,9 +866,22 @@ func (p *Parser) atFunctionOperand() bool {
 }
 
 // atConditionCall reports whether the call at the current position is a
-// condition: an expression filter, or a filter command such as in() or cidr().
+// condition: an expression filter, or a filter call such as in() or cidr().
 func (p *Parser) atConditionCall() bool {
-	return p.current().Type == TokenFunction && (p.atExprFilter() || isFilterCommand(p.current().Value))
+	if p.current().Type != TokenFunction {
+		return false
+	}
+	if p.atExprFilter() || isFilterCommand(p.current().Value) {
+		return true
+	}
+	if _, ok := getCommandHandler(p.current().Value).(stepProjector); !ok {
+		return false
+	}
+	// Whether it projects depends on its arguments, so read the call and rewind.
+	pos, iterations := p.pos, p.iterations
+	cmd, err := p.parseCommand()
+	p.pos, p.iterations = pos, iterations
+	return err == nil && isFilterCall(*cmd)
 }
 
 // matchOperators are the multi-value filter operators, which the expression

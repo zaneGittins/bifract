@@ -35,6 +35,8 @@ var matchConditionCases = []struct {
 	{`user!="admin" | NOT match(dict="allow", field=src_ip, column=ip)`, []string{"log_id"}, []string{"r3"}},
 	{`* | ip := concat(src_ip, "") | NOT match(dict="allow", field=ip, column=ip)`, []string{"log_id"}, []string{"r3", "r4"}},
 	{`* | groupby(src_ip) | NOT match(dict="allow", field=src_ip, column=ip)`, []string{"src_ip", "_count"}, []string{"\t1", "10.0.0.9\t1"}},
+	{`* | match(dict="allow", field=src_ip, column=ip)`, []string{"log_id"}, []string{"r1", "r2", "r5"}},
+	{`match(dict="allow", field=src_ip, column=ip) | groupby(user)`, []string{"user", "_count"}, []string{"admin\t1", "alice\t1", "bob\t1"}},
 }
 
 // TestMatchConditionExecutes runs match() as a condition in ClickHouse against a
