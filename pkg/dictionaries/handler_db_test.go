@@ -202,7 +202,7 @@ func TestHandlerCreateAndColumns(t *testing.T) {
 	env := decode(t, rec)
 	var d Dictionary
 	_ = json.Unmarshal(env.Data, &d)
-	if rec.Code != 200 || d.KeyColumn != "email" || d.FractalID != fractalA {
+	if rec.Code != 200 || d.KeyColumn != "email" || d.FractalID != fractalA || !d.Editable {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec, _ := w.dict(d.ID); rec.createdBy != "a" {
@@ -245,6 +245,13 @@ func TestHandlerCreateAndColumns(t *testing.T) {
 		rec := call(t, s.h, "POST", "/", body(s.body), analyst, nil, "id", id, "name", s.param)
 		if rec.Code != s.want {
 			t.Errorf("%s: %d %s, want %d", s.name, rec.Code, rec.Body.String(), s.want)
+		}
+		// The editor re-renders from the list a change answers with.
+		if s.want == 200 && s.name != "reload" {
+			var got Dictionary
+			if err := json.Unmarshal(decode(t, rec).Data, &got); err != nil || !got.Editable {
+				t.Errorf("%s: the list came back not editable: %s", s.name, rec.Body.String())
+			}
 		}
 	}
 	if got, _ := w.dict(id); got.name != "renamed" {
