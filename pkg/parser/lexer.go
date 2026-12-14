@@ -62,8 +62,8 @@ type Lexer struct {
 	ch       rune
 	lastType TokenType
 	syntax   lexSyntax
-	// scanComments makes the lexer skip comment lines and record their [start, end)
-	// rune spans in comments. Only StripComments sets it: everything else lexes text
+	// scanComments makes the lexer skip comments and record their [start, end) rune
+	// spans in comments. Only StripComments sets it: everything else lexes text
 	// with comments already blanked, or a fragment that has no lines of its own.
 	scanComments bool
 	comments     [][2]int
@@ -104,7 +104,7 @@ func (l *Lexer) skipWhitespace() {
 		for unicode.IsSpace(l.ch) {
 			l.readChar()
 		}
-		if !l.scanComments || l.ch != '/' || l.peekChar() != '/' || !l.atLineStart() {
+		if !l.scanComments || !l.atComment() {
 			return
 		}
 		start := l.pos - 1
@@ -115,18 +115,15 @@ func (l *Lexer) skipWhitespace() {
 	}
 }
 
-// atLineStart reports whether only whitespace precedes the current rune on its line.
-func (l *Lexer) atLineStart() bool {
-	for i := l.pos - 2; i >= 0; i-- {
-		r := l.runes[i]
-		if r == '\n' || r == '\r' {
-			return true
-		}
-		if !unicode.IsSpace(r) {
-			return false
-		}
+// atComment reports whether a comment starts at the current rune: a // at the
+// start of the input or after whitespace. One touching text before it, as in
+// https://host, is that text's.
+func (l *Lexer) atComment() bool {
+	if l.ch != '/' || l.peekChar() != '/' {
+		return false
 	}
-	return true
+	at := l.pos - 1
+	return at == 0 || unicode.IsSpace(l.runes[at-1])
 }
 
 func (l *Lexer) readString(quote rune) string {
@@ -332,17 +329,17 @@ func (l *Lexer) advance(n int) {
 	}
 }
 
-// slash reads a token at '/': a division after an operand, else a regex. An empty
-// regex is never intended; it is a comment that does not start its line, and would
-// otherwise silently match everything.
+// slash reads a token at '/': a division after an operand, else a regex. A // here
+// touches the text before it, so it is no comment, and neither an empty regex nor a
+// division by a regex is ever intended.
 func (l *Lexer) slash() Token {
 	switch {
-	case l.lastType == TokenRParen || l.lastType == TokenRBracket || l.lastType == TokenValue || l.lastType == TokenField:
-		l.readChar()
-		return Token{Type: TokenDivide, Value: "/"}
 	case l.peekChar() == '/':
 		l.advance(2)
 		return Token{Type: TokenError, Value: "//"}
+	case l.lastType == TokenRParen || l.lastType == TokenRBracket || l.lastType == TokenValue || l.lastType == TokenField:
+		l.readChar()
+		return Token{Type: TokenDivide, Value: "/"}
 	}
 	return Token{Type: TokenRegex, Value: l.readRegex()}
 }
@@ -400,7 +397,7 @@ func (l *Lexer) Tokenize() ([]Token, error) {
 // lexError reports a token the lexer could not read.
 func lexError(tok Token) error {
 	if tok.Value == "//" {
-		return newPosError(tok, "unexpected '//': a comment goes on its own line")
+		return newPosError(tok, "unexpected '//': put a space before a comment, or quote a value that contains it")
 	}
 	return newPosError(tok, "unexpected character %q in query", tok.Value)
 }

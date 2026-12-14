@@ -2,7 +2,7 @@
 // Whatever the textarea does, wrapping, scrolling and sizing, the copy has to do
 // the same, or the text a person reads is not the text the caret edits.
 const { test, expect } = require('@playwright/test');
-const { login, openFractal } = require('./fixtures');
+const { login, openFractal, openSearchOnPopulatedFractal } = require('./fixtures');
 
 // Headless Chromium hides scrollbars, and a scrollbar is what moves text.
 test.use({
@@ -264,5 +264,19 @@ test.describe('query editor', () => {
     const [nx, ny] = await gap();
     expect(nx).toBeLessThanOrEqual(1);
     expect(ny).toBeLessThan(4);
+  });
+});
+
+test.describe('trailing comments', () => {
+  test('a query with one runs, greys it out, and a field filter lands below it', async ({ page }) => {
+    await login(page);
+    const query = '* | head(5) // first five';
+    test.skip(!(await openSearchOnPopulatedFractal(page, query)), 'the stack holds no logs');
+
+    await expect(editor(page)).toHaveValue(query);
+    await expect(page.locator('#queryHighlight .hl-comment')).toHaveText('// first five');
+
+    await page.evaluate(() => FieldStats.addFilter('host', 'web-1'));
+    await expect(editor(page)).toHaveValue(query + '\nhost="web-1"');
   });
 });

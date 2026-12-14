@@ -93,6 +93,23 @@ test.describe('Saving an alert', () => {
     }
   });
 
+  test('keeps a trailing comment in the query', async ({ page }) => {
+    const { fractal, scope } = await openEditor(page);
+    try {
+      const query = 'process_name="cmd.exe" // why this fires\n| user!="system" // noisy';
+      await fill(page, 'trailing', query);
+      await expect(page.locator('#alertQueryHighlight .hl-comment')).toHaveText(['// why this fires', '// noisy']);
+      await page.click('#saveAlertBtn');
+
+      await expect(page.locator('.toast-success')).toContainText('created');
+      const res = await page.request.get('/api/v1/alerts?limit=100', { headers: scope });
+      const saved = (await res.json()).data.find((a) => a.name === 'trailing');
+      expect(saved.query_string).toBe(query);
+    } finally {
+      await page.request.delete(`/api/v1/fractals/${fractal.id}`);
+    }
+  });
+
   test('a refusal from the server shows its reason', async ({ page }) => {
     const { fractal, scope } = await openEditor(page);
     try {

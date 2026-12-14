@@ -347,7 +347,8 @@ const FieldStats = {
             ? `${field}${op}${value}`
             : `${field}${op}${Utils.bqlQuote(value)}`;
         const current = input.value.trim();
-        input.value = current ? `${current} ${filter}` : filter;
+        const sep = Utils.bqlEndsInComment(current) ? '\n' : ' ';
+        input.value = current ? `${current}${sep}${filter}` : filter;
         input.dispatchEvent(new Event('input', { bubbles: true }));
     },
 

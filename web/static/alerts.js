@@ -2468,7 +2468,7 @@ maxEventLagSeconds: ${alert.max_event_lag_seconds}` : ''}`;
             return;
         }
 
-        const query = this.stripComments(rawQuery);
+        const query = Utils.bqlStripComments(rawQuery).trim();
         if (!query) {
             resultsDiv.innerHTML = this.emptyResultsHtml();
             if (countDiv) countDiv.textContent = '';
@@ -2789,15 +2789,6 @@ maxEventLagSeconds: ${alert.max_event_lag_seconds}` : ''}`;
             start.value = TZ.formatInput(now - 24 * 60 * 60 * 1000);
             end.value = TZ.formatInput(now);
         }
-    },
-
-    // Strip comment lines (lines starting with //) from query
-    stripComments(query) {
-        return query
-            .split('\n')
-            .filter(line => !line.trim().startsWith('//'))
-            .join('\n')
-            .trim();
     },
 
     setupAlertPagination() {
