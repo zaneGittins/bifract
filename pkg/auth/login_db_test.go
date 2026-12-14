@@ -60,6 +60,9 @@ func TestHandleLoginSuccess(t *testing.T) {
 	if user["username"] != "alice" || user["is_admin"] != true || user["mfa_required"] != nil || user["force_password_change"] != nil {
 		t.Errorf("user = %v", user)
 	}
+	if user["session_expires_at"] != exp.UTC().Format(time.RFC3339) {
+		t.Errorf("session_expires_at = %v, want %s", user["session_expires_at"], exp.UTC().Format(time.RFC3339))
+	}
 
 	// The account's count was reset: a full budget of failures is needed to
 	// block it again.
@@ -108,8 +111,8 @@ func TestHandleLoginWithAuthenticator(t *testing.T) {
 	if db.user("alice")["last_login"] != nil {
 		t.Error("last_login recorded before the second factor")
 	}
-	if user := decodeBody(t, rec)["user"].(map[string]any); user["mfa_required"] != true {
-		t.Errorf("user = %v, want mfa_required", user)
+	if user := decodeBody(t, rec)["user"].(map[string]any); user["mfa_required"] != true || user["session_expires_at"] != nil {
+		t.Errorf("user = %v, want mfa_required and no session expiry", user)
 	}
 	if rec, next := throughMiddleware(h, http.MethodGet, "/api/v1/query", c.Value, nil); next.called || rec.Code != http.StatusForbidden {
 		t.Errorf("pending session reached the API: %d", rec.Code)

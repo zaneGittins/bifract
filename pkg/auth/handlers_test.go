@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"bifract/pkg/storage"
 
@@ -250,6 +251,8 @@ func TestHandleCurrentUser(t *testing.T) {
 	ctx = context.WithValue(ctx, "fractal_role", "analyst")
 	ctx = context.WithValue(ctx, "selected_fractal", testScopeID)
 	ctx = context.WithValue(ctx, "mfa_pending", true)
+	expires := time.Date(2026, 12, 14, 18, 30, 0, 0, time.FixedZone("MST", -7*3600))
+	ctx = context.WithValue(ctx, "session_expires_at", expires)
 
 	h, _ := newTestHandler()
 	rec := httptest.NewRecorder()
@@ -271,6 +274,7 @@ func TestHandleCurrentUser(t *testing.T) {
 		"is_admin":              false,
 		"force_password_change": true,
 		"mfa_required":          true,
+		"session_expires_at":    "2026-12-15T01:30:00Z",
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -290,6 +294,10 @@ func TestHandleCurrentUser(t *testing.T) {
 		if _, ok := got[k]; ok {
 			t.Errorf("%s set for a fully authenticated user", k)
 		}
+	}
+	// An API key has no session, so no expiry is claimed.
+	if _, ok := got["session_expires_at"]; ok {
+		t.Error("session_expires_at set without a session")
 	}
 }
 

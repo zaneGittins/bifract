@@ -874,7 +874,7 @@ func (h *AuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	_, err = h.startSession(w, user.Username, mfaPending, http.SameSiteStrictMode)
+	session, err := h.startSession(w, user.Username, mfaPending, http.SameSiteStrictMode)
 	if err != nil {
 		api.WriteError(w, http.StatusInternalServerError, "Failed to create session")
 		return
@@ -895,7 +895,10 @@ func (h *AuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	if mfaPending {
 		resp.Message = "Enter your verification code"
 		resp.User.(map[string]interface{})["mfa_required"] = true
-	} else if mfaEnrollmentRequired(user) {
+	} else {
+		resp.User.(map[string]interface{})["session_expires_at"] = formatSessionExpiry(session.ExpiresAt)
+	}
+	if !mfaPending && mfaEnrollmentRequired(user) {
 		resp.User.(map[string]interface{})["mfa_enrollment_required"] = true
 	}
 	if user.ForcePasswordChange {
@@ -971,11 +974,19 @@ func (h *AuthHandler) HandleCurrentUser(w http.ResponseWriter, r *http.Request) 
 	} else if mfaEnrollmentRequired(user) {
 		userData["mfa_enrollment_required"] = true
 	}
+	if expires, ok := r.Context().Value("session_expires_at").(time.Time); ok {
+		userData["session_expires_at"] = formatSessionExpiry(expires)
+	}
 
 	api.WriteJSON(w, http.StatusOK, Response{
 		Success: true,
 		User:    userData,
 	})
+}
+
+// formatSessionExpiry renders a session's end for the client's sign-out warning.
+func formatSessionExpiry(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
 }
 
 // HandleRegister handles new user registration (admin only).
@@ -1428,6 +1439,7 @@ func (h *AuthHandler) AuthMiddleware(next http.Handler) http.Handler {
 					ctx = context.WithValue(ctx, "auth_type", "session")
 					ctx = context.WithValue(ctx, storage.AttributionUserKey, user.Username)
 					ctx = context.WithValue(ctx, "mfa_pending", session.MFAPending)
+					ctx = context.WithValue(ctx, "session_expires_at", session.ExpiresAt)
 
 					// A session that has passed the password but not the second
 					// factor authorizes nothing beyond finishing that step. The
