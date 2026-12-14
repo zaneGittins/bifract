@@ -96,7 +96,19 @@ func BifractImage(tag string) string {
 // ExecSQL runs a SQL command inside a running container via docker compose exec.
 func (d *DockerOps) ExecPostgres(user, db, sql string) (string, error) {
 	out, err := d.compose("exec", "-T", "postgres", "psql", "-U", user, "-d", db, "-c", sql).CombinedOutput()
-	return string(out), err
+	return string(out), withOutput(err, out)
+}
+
+// withOutput attaches what the client printed to its exit error, since that is where
+// psql and clickhouse-client say what went wrong.
+func withOutput(err error, out []byte) error {
+	if err == nil {
+		return nil
+	}
+	if msg := strings.TrimSpace(string(out)); msg != "" {
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return err
 }
 
 // ExecPostgresTuples runs a query and returns rows only, pipe-separated and
@@ -136,5 +148,9 @@ func (d *DockerOps) ExecClickHouse(user, password, sql string) (string, error) {
 		"--user", user, "--password", password, "--database", "logs",
 		"--receive_timeout", chClientTimeoutSec, "--send_timeout", chClientTimeoutSec,
 		"--query", sql).CombinedOutput()
-	return string(out), err
+	msg := out
+	if password != "" {
+		msg = bytes.ReplaceAll(out, []byte(password), []byte("***"))
+	}
+	return string(out), withOutput(err, msg)
 }
