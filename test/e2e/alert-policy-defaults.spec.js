@@ -40,6 +40,8 @@ async function setDefault(page, view, key, value) {
 
 async function openNewAlert(page, fractal) {
   await page.goto(`/#f/${fractal.id}/alerts`);
+  await expect(page.locator('#alertsSubTabs')).toBeVisible({ timeout: 15000 });
+  await page.locator('#alertsSubTabs .alerts-sub-tab[data-subtab="rules"]').click();
   await expect(page.locator('#alertsView')).toBeVisible({ timeout: 15000 });
   await page.evaluate(() => Alerts.showAlertEditor());
   await expect(page.locator('#saveAlertBtn')).toBeVisible();
