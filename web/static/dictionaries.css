@@ -360,6 +360,36 @@
     color: #ff6b6b;
 }
 
+/* Key match menu on a Patterns list */
+.dict-key-menu {
+    display: inline-block;
+}
+
+.kebab-wrapper.open .dict-col-key-btn {
+    opacity: 1;
+}
+
+.dict-key-menu-btn.dict-col-key-active-btn:hover {
+    background: rgba(156, 106, 222, 0.28);
+    border-color: rgba(156, 106, 222, 0.5);
+    color: var(--accent-secondary);
+}
+
+.dict-key-menu .kebab-menu {
+    font-family: 'Inter', sans-serif;
+    min-width: 200px;
+}
+
+.dict-key-menu .kebab-item.active {
+    color: var(--accent-secondary);
+}
+
+.dict-key-menu .kebab-item.active::after {
+    content: '\2713';
+    float: right;
+    margin-left: 12px;
+}
+
 .dict-col-del-btn {
     opacity: 0;
     background: none;

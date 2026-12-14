@@ -251,7 +251,7 @@ func TestRespondSourceResult(t *testing.T) {
 	}
 	for _, c := range cases {
 		w := httptest.NewRecorder()
-		h.respondSourceResult(w, dict, c.err)
+		h.respondSourceResult(w, httptest.NewRequest("POST", "/", nil), dict, c.err)
 		var env envelope
 		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
 			t.Fatalf("%s: %v", c.name, err)

@@ -222,25 +222,47 @@ const Dictionaries = {
         return this.KINDS[k] ? k : 'value';
     },
 
-    // The key column is the only one a Networks or Patterns list matches with its
-    // own semantics: every other key column is a plain exact-match dictionary, so
-    // the header says which column the ranges or expressions live in.
+    // The key column is matched with the list's own semantics. Another key column
+    // on a Networks list matches exact values; on a Patterns list it matches
+    // exact values or expressions, as chosen per column.
     KEY_BADGE: {
         value: { label: 'key', title: 'The lookup key. match(column=...) probes this column.' },
         network: { label: 'CIDR key', title: 'The only column matched as a CIDR range. Another column made a key matches exact values, not ranges.' },
-        pattern: { label: 'regex key', title: 'The only column matched as a regular expression. Another column made a key matches exact values, not expressions.' },
+        pattern: { label: 'regex key', title: 'Matched as a regular expression. Another column made a key matches exact values or expressions, as you choose.' },
     },
 
     keyBadge(d) {
         return this.KEY_BADGE[this.kindOf(d)] || this.KEY_BADGE.value;
     },
 
-    // What promoting another column buys on this list. On a Networks or Patterns
-    // list it is an exact-match key, which is not what the list's kind implies.
+    // What promoting another column buys on this list. On a Networks list it is
+    // an exact-match key, which is not what the list's kind implies.
     secondaryKeyHint(d) {
-        return this.kindOf(d) === 'value'
-            ? 'Use as lookup key'
-            : 'Use as an exact-match lookup key';
+        return { value: 'Use as lookup key', pattern: 'Use as lookup key: exact values or regular expressions' }[this.kindOf(d)]
+            || 'Use as an exact-match lookup key';
+    },
+
+    // On a Patterns list a key column matches exact values or expressions, so its
+    // key control opens a menu to choose rather than toggling.
+    patternKeyControl(d, c) {
+        const regex = !!c.is_key && c.key_match === 'regex';
+        const label = regex ? 'regex key' : 'key';
+        const col = this.esc(c.name);
+        if (!d.editable) {
+            return c.is_key ? `<span class="dict-col-key-active-btn" title="A lookup key">${label}</span>` : '';
+        }
+        const title = !c.is_key ? this.secondaryKeyHint(d)
+            : regex ? 'Matched as regular expressions. Click to change' : 'Matched as exact values. Click to change';
+        const item = (match, text, on) =>
+            `<button class="kebab-item dict-key-mode${on ? ' active' : ''}" data-col="${col}" data-match="${match}">${text}</button>`;
+        return `<span class="kebab-wrapper dict-key-menu">
+            <button class="${c.is_key ? 'dict-col-key-active-btn' : 'dict-col-key-btn'} dict-key-menu-btn" title="${this.esc(title)}" onclick="KebabMenu.toggle(event,this)">${label}</button>
+            <div class="kebab-menu">
+                ${item('exact', 'Match exact values', c.is_key && !regex)}
+                ${item('regex', 'Match as regular expressions', regex)}
+                ${c.is_key ? `<button class="kebab-item danger dict-key-unset" data-col="${col}">Remove as key</button>` : ''}
+            </div>
+        </span>`;
     },
 
     // Who can see a list. A global owned by another fractal shows up in this
@@ -640,6 +662,8 @@ ${d.source ? `<div class="dict-source-bar">${this.sourceBarHTML(d)}</div>` : ''}
             let inner = `<span class="dict-col-name">${this.esc(c.name)}</span>`;
             if (isPrimary) {
                 inner += `<span class="dict-key-badge dict-key-badge-hdr" title="${this.esc(keyBadge.title)}">${this.esc(keyBadge.label)}</span>`;
+            } else if (this.kindOf(dict) === 'pattern') {
+                inner += this.patternKeyControl(dict, c);
             } else if (isSecondary && !dict.editable) {
                 inner += `<span class="dict-col-key-active-btn" title="A lookup key">key</span>`;
             } else if (isSecondary) {
@@ -695,10 +719,16 @@ ${d.source ? `<div class="dict-source-bar">${this.sourceBarHTML(d)}</div>` : ''}
         wrap.querySelectorAll('.dict-col-del-btn').forEach(btn => {
             btn.addEventListener('click', (e) => { e.stopPropagation(); this.removeColumn(btn.dataset.col); });
         });
-        wrap.querySelectorAll('.dict-col-key-btn').forEach(btn => {
+        wrap.querySelectorAll('.dict-col-key-btn:not(.dict-key-menu-btn)').forEach(btn => {
             btn.addEventListener('click', (e) => { e.stopPropagation(); this.setColumnKey(btn.dataset.col); });
         });
-        wrap.querySelectorAll('.dict-col-key-active-btn').forEach(btn => {
+        wrap.querySelectorAll('.dict-key-mode').forEach(btn => {
+            btn.addEventListener('click', () => this.setColumnKey(btn.dataset.col, btn.dataset.match));
+        });
+        wrap.querySelectorAll('.dict-key-unset').forEach(btn => {
+            btn.addEventListener('click', () => this.unsetColumnKey(btn.dataset.col));
+        });
+        wrap.querySelectorAll('button.dict-col-key-active-btn:not(.dict-key-menu-btn)').forEach(btn => {
             btn.addEventListener('click', (e) => { e.stopPropagation(); this.unsetColumnKey(btn.dataset.col); });
         });
         wrap.querySelectorAll('.dict-td-editable').forEach(cell => {
@@ -974,17 +1004,24 @@ ${d.source ? `<div class="dict-source-bar">${this.sourceBarHTML(d)}</div>` : ''}
         }
     },
 
-    async setColumnKey(colName) {
+    // match is 'exact' or 'regex' on a Patterns list, else omitted.
+    async setColumnKey(colName, match) {
         const d = this.currentDictionary;
         if (!d) return;
+        const was = (d.columns || []).find(c => c.name === colName);
         try {
             const resp = await fetch(`/api/v1/dictionaries/${d.id}/columns/${encodeURIComponent(colName)}/key`, {
                 method: 'POST', credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(match ? { match } : {}),
             });
             const data = await resp.json();
             if (!data.success) throw new Error(data.error);
             this.currentDictionary = data.data;
-            this.showToast(`"${colName}" enabled as lookup key`, 'success');
+            const msg = match === 'regex' ? `"${colName}" matches as regular expressions`
+                : was && was.is_key ? `"${colName}" matches exact values`
+                : `"${colName}" enabled as lookup key`;
+            this.showToast(msg, 'success');
             this.loadRows();
         } catch (e) {
             this.showToast('Failed to set key: ' + e.message, 'error');

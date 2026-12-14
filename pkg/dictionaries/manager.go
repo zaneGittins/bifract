@@ -534,41 +534,95 @@ func (m *Manager) removeColumn(ctx context.Context, dict *Dictionary, colName st
 	return m.GetDictionary(ctx, id)
 }
 
-// SetColumnKey marks a column as a secondary lookup key and creates a dedicated
-// ClickHouse DICTIONARY keyed by that column.
-func (m *Manager) SetColumnKey(ctx context.Context, id, colName string) (*Dictionary, error) {
+// SetColumnKey makes a column a secondary lookup key with its own ClickHouse
+// DICTIONARY, or switches the match of one that already is. match is
+// KeyMatchExact, the default, or on a pattern list KeyMatchRegex.
+func (m *Manager) SetColumnKey(ctx context.Context, id, colName, match string) (*Dictionary, error) {
 	dict, err := m.GetDictionary(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	switch match {
+	case "", KeyMatchExact:
+		match = ""
+	case KeyMatchRegex:
+		if NormalizeKind(dict.Kind) != KindPattern {
+			return nil, badInput("only a Patterns list can match a key column as regular expressions")
+		}
+	default:
+		return nil, badInput("unknown key match %q; expected %q or %q", match, KeyMatchExact, KeyMatchRegex)
+	}
 	if colName == dict.KeyColumn {
 		return dict, nil // primary key needs no extra dictionary
 	}
-
-	found := false
-	for i, c := range dict.Columns {
-		if c.Name == colName {
-			if c.IsKey {
-				return dict, nil // already set
-			}
-			dict.Columns[i].IsKey = true
-			found = true
-			break
-		}
-	}
-	if !found {
+	i := slices.IndexFunc(dict.Columns, func(c DictionaryColumn) bool { return c.Name == colName })
+	if i < 0 {
 		return nil, badInput("column %q not found", colName)
 	}
-
-	colsJSON, _ := json.Marshal(dict.Columns)
-	if _, err := m.pg.Exec(ctx, `UPDATE dictionaries SET columns = $1 WHERE id = $2`, colsJSON, id); err != nil {
+	prev := dict.Columns[i]
+	if prev.IsKey && prev.KeyMatch == match {
+		return dict, nil
+	}
+	if match == KeyMatchRegex {
+		if err := m.checkRegexColumn(ctx, dict, colName); err != nil {
+			return nil, err
+		}
+	}
+	// The screen of the column's old object must not outlive it.
+	if err := m.invalidatePrefilter(ctx, dict); err != nil {
 		return nil, err
 	}
 
+	// ClickHouse first: a key Postgres names must already have its object.
+	dict.Columns[i].IsKey, dict.Columns[i].KeyMatch = true, match
 	if err := m.createCHDictionaryForKey(ctx, dict, colName, dict.Columns); err != nil {
 		return nil, fmt.Errorf("failed to create secondary key dictionary: %w", err)
 	}
+	colsJSON, _ := json.Marshal(dict.Columns)
+	if _, err := m.pg.Exec(ctx, `UPDATE dictionaries SET columns = $1 WHERE id = $2`, colsJSON, id); err != nil {
+		dict.Columns[i] = prev
+		if prev.IsKey {
+			_ = m.createCHDictionaryForKey(ctx, dict, colName, dict.Columns)
+		} else {
+			_ = m.ch.ExecSchema(ctx, m.ch.InjectOnCluster(fmt.Sprintf("DROP DICTIONARY IF EXISTS %s", sqlquote.Ident(chColDictName(dict.ID, colName)))))
+		}
+		return nil, err
+	}
+	m.refreshPrefilter(ctx, dict)
 	return m.GetDictionary(ctx, id)
+}
+
+// maxRegexOffenders bounds how many bad values a refusal names.
+const maxRegexOffenders = 5
+
+// checkRegexColumn refuses a column holding a value a REGEXP_TREE cannot
+// compile: one such value keeps the whole tree from loading.
+func (m *Manager) checkRegexColumn(ctx context.Context, dict *Dictionary, colName string) error {
+	rows, err := m.ch.QuerySchema(ctx, fmt.Sprintf("SELECT DISTINCT %s AS v FROM %s FINAL WHERE %s != ''",
+		sqlquote.Ident(colName), sqlquote.Ident(m.rowTable(dict.ID)), sqlquote.Ident(colName)))
+	if err != nil {
+		return fmt.Errorf("read column %q: %w", colName, err)
+	}
+	var bad []string
+	n := 0
+	for _, r := range rows {
+		v, _ := r["v"].(string)
+		if ValidateRegexKeyValue(v) == nil {
+			continue
+		}
+		if n++; len(bad) < maxRegexOffenders {
+			bad = append(bad, fmt.Sprintf("%q", v))
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	more := ""
+	if n > len(bad) {
+		more = fmt.Sprintf(" and %d more", n-len(bad))
+	}
+	return badInput("column %q holds values that are not valid regular expressions: %s%s. Fix or clear them, then try again",
+		colName, strings.Join(bad, ", "), more)
 }
 
 // KeyCollision is one lowercased key that more than one stored key maps to.
@@ -781,7 +835,7 @@ func (m *Manager) UnsetColumnKey(ctx context.Context, id, colName string) (*Dict
 			if !c.IsKey {
 				return dict, nil // already not a key
 			}
-			dict.Columns[i].IsKey = false
+			dict.Columns[i].IsKey, dict.Columns[i].KeyMatch = false, ""
 			found = true
 			break
 		}
@@ -950,6 +1004,7 @@ func (m *Manager) maxSeq(ctx context.Context, dict *Dictionary) (uint64, error) 
 // on one expression it cannot compile, taking every lookup against the list with
 // it. Refusing the row is where the author can see which one.
 func validateRowKeys(dict *Dictionary, rows []DictionaryRow) error {
+	regexCols := regexKeyColumns(dict.Kind, dict.KeyColumn, dict.Columns)
 	for _, row := range rows {
 		key := row.Fields[dict.KeyColumn]
 		if key == "" {
@@ -957,6 +1012,11 @@ func validateRowKeys(dict *Dictionary, rows []DictionaryRow) error {
 		}
 		if err := ValidateKeyFor(dict.Kind, key); err != nil {
 			return badInput("%s", err.Error())
+		}
+		for _, c := range regexCols {
+			if err := ValidateRegexKeyValue(row.Fields[c]); err != nil {
+				return badInput("column %q is a regex key: %s", c, err.Error())
+			}
 		}
 	}
 	return nil
@@ -1845,28 +1905,33 @@ func (m *Manager) createCHDictionary(ctx context.Context, dict *Dictionary, cols
 // column, laid out by its kind. A pattern list carries the match marker first,
 // which is where patternSourceQuery puts it.
 func (m *Manager) primaryDictionaryDDL(dict *Dictionary, cols []DictionaryColumn) string {
-	var attrs []string
-	if NormalizeKind(dict.Kind) == KindPattern {
-		attrs = append(attrs, PatternMatchAttr)
-	}
-	for _, c := range cols {
-		if c.Name != dict.KeyColumn {
-			attrs = append(attrs, c.Name)
-		}
-	}
+	attrs := keyAttrs(dict.KeyColumn, cols, NormalizeKind(dict.Kind) == KindPattern)
 	return m.dictionaryDDL(dict.CHDictName, dict.KeyColumn, attrs, m.primarySourceQuery(dict, cols), dictLayout(dict.Kind))
 }
 
-// keyDictionaryDDL declares the HASHED dictionary behind a secondary key column,
-// whatever the list's own layout.
+// keyDictionaryDDL declares the dictionary behind a secondary key column: a
+// REGEXP_TREE for a regex key, HASHED for any other, whatever the list's own
+// layout.
 func (m *Manager) keyDictionaryDDL(dict *Dictionary, colName string, cols []DictionaryColumn) string {
+	name := chColDictName(dict.ID, colName)
+	if slices.Contains(regexKeyColumns(dict.Kind, dict.KeyColumn, cols), colName) {
+		return m.dictionaryDDL(name, colName, keyAttrs(colName, cols, true), m.patternSourceQuery(dict, colName, cols), "REGEXP_TREE")
+	}
+	return m.dictionaryDDL(name, colName, keyAttrs(colName, cols, false), m.dictSourceQuery(dict, colName, cols), "HASHED()")
+}
+
+// keyAttrs is every column but keyCol, after the match marker when marker is set.
+func keyAttrs(keyCol string, cols []DictionaryColumn, marker bool) []string {
 	var attrs []string
+	if marker {
+		attrs = append(attrs, PatternMatchAttr)
+	}
 	for _, c := range cols {
-		if c.Name != colName {
+		if c.Name != keyCol {
 			attrs = append(attrs, c.Name)
 		}
 	}
-	return m.dictionaryDDL(chColDictName(dict.ID, colName), colName, attrs, m.dictSourceQuery(dict, colName, cols), "HASHED()")
+	return attrs
 }
 
 // dictionaryDDL renders CREATE OR REPLACE DICTIONARY. The attributes must be in
@@ -1925,21 +1990,21 @@ func (m *Manager) primarySourceQuery(dict *Dictionary, cols []DictionaryColumn) 
 	if NormalizeKind(dict.Kind) != KindPattern {
 		return m.dictSourceQuery(dict, dict.KeyColumn, cols)
 	}
-	return m.patternSourceQuery(dict, cols)
+	return m.patternSourceQuery(dict, dict.KeyColumn, cols)
 }
 
 // patternSourceQuery projects a list's rows into the five columns REGEXP_TREE
-// reads: an id, a parent, the expression, and the attribute names and values as
-// parallel arrays.
+// reads, with keyCol as the expression: an id, a parent, the expression, and the
+// attribute names and values as parallel arrays.
 //
 // The id is the row's own sequence, so the order rows were added is the order
 // patterns are tried, and the first match wins. parent_id is 0 throughout: the
 // list is flat, not a hierarchy.
-func (m *Manager) patternSourceQuery(dict *Dictionary, cols []DictionaryColumn) string {
+func (m *Manager) patternSourceQuery(dict *Dictionary, keyCol string, cols []DictionaryColumn) string {
 	keys := []string{quoteCHStr(PatternMatchAttr)}
 	values := []string{quoteCHStr("1")}
 	for _, c := range cols {
-		if c.Name == dict.KeyColumn {
+		if c.Name == keyCol {
 			continue
 		}
 		keys = append(keys, quoteCHStr(c.Name))
@@ -1947,9 +2012,9 @@ func (m *Manager) patternSourceQuery(dict *Dictionary, cols []DictionaryColumn) 
 	}
 	q := fmt.Sprintf(
 		"SELECT %s AS id, toUInt64(0) AS parent_id, %s AS regexp, [%s] AS keys, [%s] AS values %s ORDER BY %s",
-		sqlquote.Ident(seqColumn), sqlquote.Ident(dict.KeyColumn),
+		sqlquote.Ident(seqColumn), sqlquote.Ident(keyCol),
 		strings.Join(keys, ", "), strings.Join(values, ", "),
-		m.liveRows(dict.ID, dict.KeyColumn), sqlquote.Ident(seqColumn))
+		m.liveRows(dict.ID, keyCol), sqlquote.Ident(seqColumn))
 	return q
 }
 
@@ -2004,10 +2069,10 @@ func (m *Manager) ListDictionaryMappings(ctx context.Context, fractalID, prismID
 	var q string
 	var arg string
 	if prismID != "" {
-		q = `SELECT id, name, key_column, columns, case_insensitive_keys, COALESCE(kind, 'value'), pattern_prefilter FROM dictionaries WHERE prism_id = $1 OR is_global = true`
+		q = `SELECT id, name, key_column, columns, case_insensitive_keys, COALESCE(kind, 'value'), pattern_prefilter, pattern_prefilter_keys FROM dictionaries WHERE prism_id = $1 OR is_global = true`
 		arg = prismID
 	} else {
-		q = `SELECT id, name, key_column, columns, case_insensitive_keys, COALESCE(kind, 'value'), pattern_prefilter FROM dictionaries WHERE fractal_id = $1 OR is_global = true`
+		q = `SELECT id, name, key_column, columns, case_insensitive_keys, COALESCE(kind, 'value'), pattern_prefilter, pattern_prefilter_keys FROM dictionaries WHERE fractal_id = $1 OR is_global = true`
 		arg = fractalID
 	}
 	rows, err := m.pg.Query(ctx, q, arg)
@@ -2019,9 +2084,9 @@ func (m *Manager) ListDictionaryMappings(ctx context.Context, fractalID, prismID
 	scope := newScope()
 	for rows.Next() {
 		var id, name, keyCol, kind string
-		var colsJSON []byte
+		var colsJSON, prefilterKeysJSON []byte
 		var ci, prefilter bool
-		if err := rows.Scan(&id, &name, &keyCol, &colsJSON, &ci, &kind, &prefilter); err != nil {
+		if err := rows.Scan(&id, &name, &keyCol, &colsJSON, &ci, &kind, &prefilter, &prefilterKeysJSON); err != nil {
 			return Scope{}, err
 		}
 		var cols []DictionaryColumn
@@ -2031,6 +2096,14 @@ func (m *Manager) ListDictionaryMappings(ctx context.Context, fractalID, prismID
 		scope.add(id, name, keyCol, cols, ci, kind)
 		if prefilter && NormalizeKind(kind) == KindPattern {
 			scope.Prefilter[chDictName(id)] = m.patternArraySQL(id, keyCol)
+		}
+		// Only a column still a regex key: a stale verdict must not screen a hashed object.
+		var screened []string
+		_ = json.Unmarshal(prefilterKeysJSON, &screened)
+		for _, c := range regexKeyColumns(kind, keyCol, cols) {
+			if slices.Contains(screened, c) {
+				scope.Prefilter[chColDictName(id, c)] = m.patternArraySQL(id, c)
+			}
 		}
 	}
 	return scope, rows.Err()
@@ -2060,14 +2133,16 @@ func (s Scope) add(id, name, keyCol string, cols []DictionaryColumn, caseInsensi
 	// probed the wrong shape would silently miss rather than fail.
 	s.Mappings[name] = inner
 	s.CaseInsensitive[name] = caseInsensitive
-	// Both are keyed by the ClickHouse object, not the list: only a list's own
-	// dictionary carries its layout. A secondary key column gets an ordinary
-	// HASHED one, which is probed with a string like any other.
+	// Both are keyed by the ClickHouse object, not the list: a secondary key
+	// column gets an ordinary HASHED dictionary unless it is a regex key.
 	switch NormalizeKind(kind) {
 	case KindNetwork:
 		s.Network[chDictName(id)] = true
 	case KindPattern:
 		s.Pattern[chDictName(id)] = true
+		for _, c := range regexKeyColumns(kind, keyCol, cols) {
+			s.Pattern[chColDictName(id, c)] = true
+		}
 	}
 }
 

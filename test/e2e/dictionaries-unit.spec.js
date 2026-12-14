@@ -36,3 +36,23 @@ test('a lookup without a timestamp leaves the cell empty', () => {
   D.renderDictionaryTable(D.filteredDictionaries);
   expect(cells(tbody.innerHTML)[6]).toBe('');
 });
+
+test('a Patterns list key control offers exact or regex match and shows which', () => {
+  const { D } = load();
+  const d = { kind: 'pattern', editable: true };
+  const plain = D.patternKeyControl(d, { name: 'cmd' });
+  expect(plain).toContain('data-match="exact"');
+  expect(plain).toContain('data-match="regex"');
+  expect(plain).not.toContain('dict-key-unset');
+
+  const regex = D.patternKeyControl(d, { name: 'cmd', is_key: true, key_match: 'regex' });
+  expect(regex).toContain('>regex key</button>');
+  expect(regex).toMatch(/dict-key-mode active" data-col="cmd" data-match="regex"/);
+  expect(regex).toContain('dict-key-unset');
+
+  const exact = D.patternKeyControl(d, { name: 'cmd', is_key: true });
+  expect(exact).toMatch(/dict-key-mode active" data-col="cmd" data-match="exact"/);
+
+  expect(D.patternKeyControl({ kind: 'pattern', editable: false }, { name: 'cmd', is_key: true, key_match: 'regex' }))
+    .not.toContain('kebab-menu');
+});

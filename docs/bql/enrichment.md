@@ -47,7 +47,7 @@ A lookup's kind is chosen when it is created and decides how keys are compared. 
 | Networks | IPv4 and IPv6 CIDR ranges | the narrowest range containing the address. A value that is not an IP misses. |
 | Patterns | regular expressions | the first expression, in row order, that matches. Case-sensitive unless the expression starts with `(?i)`. |
 
-On a Patterns lookup, put specific expressions above general ones: with `mimikatz` above `\.exe$`, `mimikatz.exe` matches `mimikatz`; reversed, it matches `\.exe$`. Lookups filled from a URL can use [glob keys](../features/dictionaries.md#glob-keys), which ignore case.
+On a Patterns lookup, put specific expressions above general ones: with `mimikatz` above `\.exe$`, `mimikatz.exe` matches `mimikatz`; reversed, it matches `\.exe$`. Lookups filled from a URL can use [glob keys](../features/dictionaries.md#glob-keys), which ignore case. Other key columns match exact values unless made [regex keys](../features/dictionaries.md#regex-keys).
 
 ```
 * | match(dict="corp_ranges", field=src_ip, column=network, include=[site,owner])

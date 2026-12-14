@@ -99,7 +99,7 @@ func (h *Handler) HandleCreateDictionary(w http.ResponseWriter, r *http.Request)
 		IsGlobal: req.IsGlobal, Kind: req.Kind, Source: req.Source,
 	})
 	if req.Source != nil {
-		h.respondSourceResult(w, dict, err)
+		h.respondSourceResult(w, r, dict, err)
 		return
 	}
 	if err != nil {
@@ -107,7 +107,7 @@ func (h *Handler) HandleCreateDictionary(w http.ResponseWriter, r *http.Request)
 		h.respondManagerError(w, "Failed to create dictionary", err)
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 // requireSourceAdmin restricts choosing what a source URL points at to
@@ -135,7 +135,7 @@ func (h *Handler) HandleSetSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dict, err := h.manager.SetSource(r.Context(), existing.ID, req)
-	h.respondSourceResult(w, dict, err)
+	h.respondSourceResult(w, r, dict, err)
 }
 
 // HandleDetachSource stops refreshing a list and makes its rows editable.
@@ -157,7 +157,7 @@ func (h *Handler) HandleDetachSource(w http.ResponseWriter, r *http.Request) {
 		h.respondError(w, http.StatusInternalServerError, "Failed to detach the source")
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 // HandleSyncSource refreshes a list from its source now.
@@ -170,18 +170,19 @@ func (h *Handler) HandleSyncSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dict, err := h.manager.SyncSource(r.Context(), existing.ID)
-	h.respondSourceResult(w, dict, err)
+	h.respondSourceResult(w, r, dict, err)
 }
 
 // respondSourceResult answers a call that loads a source: the list once the
 // load is done, a 202 with the list while it goes on in the background, and
 // otherwise why it failed. A source problem is the caller's to fix and is
 // described; anything else stays in the server log.
-func (h *Handler) respondSourceResult(w http.ResponseWriter, dict *Dictionary, err error) {
+func (h *Handler) respondSourceResult(w http.ResponseWriter, r *http.Request, dict *Dictionary, err error) {
 	switch {
 	case err == nil:
-		h.respondSuccess(w, dict)
+		h.respondDictionary(w, r, dict)
 	case errors.Is(err, errSourceLoading):
+		h.markEditable(r, dict)
 		api.WriteJSON(w, http.StatusAccepted, api.Response[*Dictionary]{Success: true, Data: dict,
 			Message: "Still loading; the list fills in when it finishes"})
 	case errors.Is(err, errSourceBusy):
@@ -201,7 +202,7 @@ func (h *Handler) HandleGetDictionary(w http.ResponseWriter, r *http.Request) {
 	if dict == nil {
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 // UpdateDictionaryRequest carries the dictionary metadata that may change; columns are managed separately.
@@ -233,7 +234,7 @@ func (h *Handler) HandleUpdateDictionary(w http.ResponseWriter, r *http.Request)
 		h.respondError(w, http.StatusInternalServerError, "Failed to update dictionary")
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 func (h *Handler) HandleDeleteDictionary(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +300,7 @@ func (h *Handler) HandleAddColumn(w http.ResponseWriter, r *http.Request) {
 		h.respondManagerError(w, "Failed to add column", err)
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 func (h *Handler) HandleRemoveColumn(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +320,13 @@ func (h *Handler) HandleRemoveColumn(w http.ResponseWriter, r *http.Request) {
 		h.respondManagerError(w, "Failed to remove column", err)
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
+}
+
+// ColumnKeyRequest says how a key column matches. The body is optional.
+type ColumnKeyRequest struct {
+	// Match is "exact", the default, or on a Patterns list "regex".
+	Match string `json:"match,omitempty"`
 }
 
 func (h *Handler) HandleSetColumnKey(w http.ResponseWriter, r *http.Request) {
@@ -333,13 +340,19 @@ func (h *Handler) HandleSetColumnKey(w http.ResponseWriter, r *http.Request) {
 	id := existing.ID
 	colName := chi.URLParam(r, "name")
 
-	dict, err := h.manager.SetColumnKey(r.Context(), id, colName)
+	var req ColumnKeyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		h.respondError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	dict, err := h.manager.SetColumnKey(r.Context(), id, colName, req.Match)
 	if err != nil {
 		log.Printf("[Dictionaries] Failed to set column key on dictionary %s: %v", id, err)
 		h.respondManagerError(w, "Failed to set column key", err)
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 func (h *Handler) HandleUnsetColumnKey(w http.ResponseWriter, r *http.Request) {
@@ -359,7 +372,7 @@ func (h *Handler) HandleUnsetColumnKey(w http.ResponseWriter, r *http.Request) {
 		h.respondManagerError(w, "Failed to unset column key", err)
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 // CaseInsensitiveKeysRequest toggles case-insensitive lookups on a dictionary.
@@ -391,7 +404,7 @@ func (h *Handler) HandleSetCaseInsensitiveKeys(w http.ResponseWriter, r *http.Re
 		h.respondManagerError(w, "Failed to change case sensitivity", err)
 		return
 	}
-	h.respondSuccess(w, dict)
+	h.respondDictionary(w, r, dict)
 }
 
 // HandleKeyCollisions previews what ignoring case would cost, so the toggle can
@@ -800,6 +813,20 @@ func (h *Handler) dictionaryInScope(w http.ResponseWriter, r *http.Request, writ
 		return dict
 	}
 	return nil
+}
+
+// respondDictionary answers with a list as the caller may change it from their
+// scope: the editor renders from it, and a list read back by the manager
+// carries no Editable.
+func (h *Handler) respondDictionary(w http.ResponseWriter, r *http.Request, dict *Dictionary) {
+	h.markEditable(r, dict)
+	h.respondSuccess(w, dict)
+}
+
+func (h *Handler) markEditable(r *http.Request, dict *Dictionary) {
+	if fractalID, prismID, err := h.getScope(r); err == nil && dict != nil {
+		dict.Editable = dict.changeableFrom(r, fractalID, prismID)
+	}
 }
 
 func (d *Dictionary) ownedBy(fractalID, prismID string) bool {

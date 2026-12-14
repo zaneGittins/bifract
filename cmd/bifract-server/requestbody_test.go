@@ -22,7 +22,6 @@ var bodylessRoutes = []string{
 	"POST /api/v1/auth/logout",
 	"POST /api/v1/dashboards/{id}/execute",
 	"POST /api/v1/dashboards/{id}/presence",
-	"POST /api/v1/dictionaries/{id}/columns/{name}/key",
 	"POST /api/v1/dictionaries/{id}/reload",
 	"POST /api/v1/dictionaries/{id}/sync",
 	"POST /api/v1/email-actions/{id}/test",

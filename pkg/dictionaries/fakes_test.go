@@ -76,6 +76,7 @@ type dictRec struct {
 	created            time.Time
 	source, status     []byte
 	prefilter          bool
+	prefilterKeys      []byte
 	rev                int64
 }
 
@@ -371,15 +372,18 @@ func (w *world) answerDicts(q string, args []driver.Value) fakedb.PGResult {
 		if d == nil {
 			return fakedb.Affected(0)
 		}
-		d.prefilter, d.rev = false, d.rev+1
+		if !strings.Contains(q, "pattern_prefilter_keys = '[]'") {
+			w.t.Errorf("withdrawal leaves the regex key prefilters: %s", q)
+		}
+		d.prefilter, d.prefilterKeys, d.rev = false, []byte("[]"), d.rev+1
 		return fakedb.Affected(1)
 
-	case strings.Contains(q, "AND pattern_rev = $3"):
+	case strings.Contains(q, "AND pattern_rev = $4"):
 		d := w.dicts[str(args[0])]
-		if d == nil || d.rev != args[2].(int64) {
+		if d == nil || d.rev != args[3].(int64) {
 			return fakedb.Affected(0)
 		}
-		d.prefilter = args[1].(bool)
+		d.prefilter, d.prefilterKeys = args[1].(bool), bytesOf(args[2])
 		return fakedb.Affected(1)
 
 	case strings.HasPrefix(strings.TrimSpace(q), "SELECT pattern_rev FROM dictionaries WHERE id = $1"):
@@ -456,7 +460,11 @@ func (w *world) answerDicts(q string, args []driver.Value) fakedb.PGResult {
 		// ListDictionaryMappings.
 		var rows [][]driver.Value
 		for _, d := range w.inScope(q, str(args[0])) {
-			rows = append(rows, []driver.Value{d.id, d.name, d.keyCol, d.cols, d.ci, d.kind, d.prefilter})
+			keys := d.prefilterKeys
+			if keys == nil {
+				keys = []byte("[]")
+			}
+			rows = append(rows, []driver.Value{d.id, d.name, d.keyCol, d.cols, d.ci, d.kind, d.prefilter, keys})
 		}
 		return fakedb.RowsOf(rows...)
 

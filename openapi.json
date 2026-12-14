@@ -12876,7 +12876,7 @@
     "/api/v1/dictionaries/{id}/columns/{name}/key": {
       "post": {
         "operationId": "post_api_v1_dictionaries_byId_columns_byName_key",
-        "summary": "Make a column part of the dictionary's key.",
+        "summary": "Make a column a lookup key, or change how it matches.",
         "description": "Requires the analyst role on the fractal or prism in scope.",
         "tags": [
           "dictionaries"
@@ -12907,6 +12907,16 @@
             "session": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/dictionaries.ColumnKeyRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success.",
@@ -36847,6 +36857,14 @@
           "confirm_collisions"
         ]
       },
+      "dictionaries.ColumnKeyRequest": {
+        "type": "object",
+        "properties": {
+          "match": {
+            "type": "string"
+          }
+        }
+      },
       "dictionaries.CreateDictionaryRequest": {
         "type": "object",
         "properties": {
@@ -37057,6 +37075,9 @@
         "properties": {
           "is_key": {
             "type": "boolean"
+          },
+          "key_match": {
+            "type": "string"
           },
           "name": {
             "type": "string"
