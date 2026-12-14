@@ -82,13 +82,13 @@ type proposeAlertChangeArgs struct {
 	QueryString string `json:"query_string,omitempty" jsonschema:"The BQL query. Required for create and update."`
 	Description string `json:"description,omitempty" jsonschema:"What this alert detects and why it matters."`
 	AlertType   string `json:"alert_type,omitempty" jsonschema:"'event', 'scheduled' or 'compound'. Default event."`
-	Severity    string `json:"severity,omitempty" jsonschema:"How urgent a firing is. Default medium."`
+	Severity    string `json:"severity,omitempty" jsonschema:"How urgent a firing is. For a create, omit to use the scope's default (medium unless an admin set one)."`
 
 	Labels              []string `json:"labels,omitempty" jsonschema:"Tags such as ['attack.t1059']."`
 	References          []string `json:"references,omitempty" jsonschema:"Reference URLs."`
-	ThrottleTimeSeconds int      `json:"throttle_time_seconds,omitempty" jsonschema:"Minimum seconds between repeat firings."`
-	ThrottleField       string   `json:"throttle_field,omitempty" jsonschema:"Re-fire only when this field's value changes."`
-	MaxEventLagSeconds  int      `json:"max_event_lag_seconds,omitempty" jsonschema:"Ignore matches whose event time trails their arrival by more than this many seconds. 0 means late logs still alert."`
+	ThrottleTimeSeconds *int     `json:"throttle_time_seconds,omitempty" jsonschema:"Minimum seconds between repeat firings. For a create, omit to use the scope's default."`
+	ThrottleField       *string  `json:"throttle_field,omitempty" jsonschema:"Re-fire only when this field's value changes. For a create, omit to use the scope's default."`
+	MaxEventLagSeconds  *int     `json:"max_event_lag_seconds,omitempty" jsonschema:"Ignore matches whose event time trails their arrival by more than this many seconds. 0 means late logs still alert. For a create, omit to use the scope's default."`
 	ScheduleCron        string   `json:"schedule_cron,omitempty" jsonschema:"Five-field cron. Required for alert_type scheduled."`
 	QueryWindowSeconds  int      `json:"query_window_seconds,omitempty" jsonschema:"Scheduled lookback in seconds."`
 	WindowDuration      int      `json:"window_duration,omitempty" jsonschema:"Compound correlation window in seconds."`
@@ -125,27 +125,23 @@ func proposeAlertChange(ctx context.Context, c Client, in proposeAlertChangeArgs
 		if alertType == "" {
 			alertType = "event"
 		}
-		severity := strings.TrimSpace(in.Severity)
-		if severity == "" {
-			severity = "medium"
-		}
-
 		content := map[string]any{
 			"name":                  in.Name,
 			"query_string":          in.QueryString,
 			"description":           in.Description,
 			"alert_type":            alertType,
-			"severity":              severity,
 			"labels":                orEmpty(in.Labels),
 			"references":            orEmpty(in.References),
-			"throttle_time_seconds": in.ThrottleTimeSeconds,
-			"throttle_field":        in.ThrottleField,
-			"max_event_lag_seconds": in.MaxEventLagSeconds,
 			"webhook_action_ids":    []string{},
 			"fractal_action_ids":    []string{},
 			"dictionary_action_ids": []string{},
 			"email_action_ids":      []string{},
 		}
+		severity := in.Severity
+		if kind != "create" && strings.TrimSpace(severity) == "" {
+			severity = "medium"
+		}
+		putDefaultable(content, severity, in.ThrottleTimeSeconds, in.ThrottleField, in.MaxEventLagSeconds)
 		if current != nil {
 			for key, ids := range carryForward(current) {
 				if strings.HasSuffix(key, "_action_ids") {

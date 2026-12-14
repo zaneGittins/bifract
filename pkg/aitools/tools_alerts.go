@@ -196,18 +196,19 @@ type createAlertArgs struct {
 	QueryString string `json:"query_string" jsonschema:"The BQL query that triggers the alert."`
 	Description string `json:"description,omitempty" jsonschema:"What this alert detects and why it matters."`
 	AlertType   string `json:"alert_type,omitempty" jsonschema:"'event' evaluates each newly ingested log as it arrives (the usual choice); 'scheduled' re-runs the query on a cron; 'compound' correlates several conditions over a window. Default event."`
-	Severity    string `json:"severity,omitempty" jsonschema:"How urgent a firing is. Default medium."`
+	Severity    string `json:"severity,omitempty" jsonschema:"How urgent a firing is. Omit to use the scope's default (medium unless an admin set one)."`
 	// A pointer so an omitted argument keeps the server's default of enabled,
 	// which a bare bool cannot express: its zero value is 'disabled'.
-	Enabled             *bool    `json:"enabled,omitempty" jsonschema:"Whether the alert starts active. Default true."`
-	Labels              []string `json:"labels,omitempty" jsonschema:"Tags such as ['T1110', 'brute-force']."`
-	References          []string `json:"references,omitempty" jsonschema:"Reference URLs."`
-	ThrottleTimeSeconds int      `json:"throttle_time_seconds,omitempty" jsonschema:"Minimum seconds between repeat firings. 0 means none."`
-	ThrottleField       string   `json:"throttle_field,omitempty" jsonschema:"Re-fire only when this field's value changes, for example 'src_ip'."`
-	MaxEventLagSeconds  int      `json:"max_event_lag_seconds,omitempty" jsonschema:"Ignore matches whose event time trails their arrival by more than this many seconds. 0 means late logs still alert."`
-	ScheduleCron        string   `json:"schedule_cron,omitempty" jsonschema:"Five-field cron for a scheduled alert, for example '*/15 * * * *'. Required for alert_type scheduled."`
-	QueryWindowSeconds  int      `json:"query_window_seconds,omitempty" jsonschema:"How far back a scheduled run looks, in seconds. Required for alert_type scheduled."`
-	WindowDuration      int      `json:"window_duration,omitempty" jsonschema:"Correlation window for a compound alert, in seconds. Required for alert_type compound."`
+	Enabled    *bool    `json:"enabled,omitempty" jsonschema:"Whether the alert starts active. Default true."`
+	Labels     []string `json:"labels,omitempty" jsonschema:"Tags such as ['T1110', 'brute-force']."`
+	References []string `json:"references,omitempty" jsonschema:"Reference URLs."`
+	// Pointers so an omitted setting takes the scope's default while an explicit 0 stays 0.
+	ThrottleTimeSeconds *int    `json:"throttle_time_seconds,omitempty" jsonschema:"Minimum seconds between repeat firings. 0 means none. Omit to use the scope's default."`
+	ThrottleField       *string `json:"throttle_field,omitempty" jsonschema:"Re-fire only when this field's value changes, for example 'src_ip'. Omit to use the scope's default."`
+	MaxEventLagSeconds  *int    `json:"max_event_lag_seconds,omitempty" jsonschema:"Ignore matches whose event time trails their arrival by more than this many seconds. 0 means late logs still alert. Omit to use the scope's default."`
+	ScheduleCron        string  `json:"schedule_cron,omitempty" jsonschema:"Five-field cron for a scheduled alert, for example '*/15 * * * *'. Required for alert_type scheduled."`
+	QueryWindowSeconds  int     `json:"query_window_seconds,omitempty" jsonschema:"How far back a scheduled run looks, in seconds. Required for alert_type scheduled."`
+	WindowDuration      int     `json:"window_duration,omitempty" jsonschema:"Correlation window for a compound alert, in seconds. Required for alert_type compound."`
 
 	Tests []AlertTestArg `json:"tests,omitempty" jsonschema:"Test cases stored with the alert, each naming events the rule should or should not fire on. A fractal may require them, and they are what proves a rule still works after an edit."`
 }
@@ -217,28 +218,21 @@ func createAlert(ctx context.Context, c Client, in createAlertArgs) (any, error)
 	if alertType == "" {
 		alertType = string(alerts.AlertTypeEvent)
 	}
-	severity := strings.TrimSpace(in.Severity)
-	if severity == "" {
-		severity = string(alerts.SeverityMedium)
-	}
 	enabled := true
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
 
 	body := map[string]any{
-		"name":                  in.Name,
-		"query_string":          in.QueryString,
-		"description":           in.Description,
-		"alert_type":            alertType,
-		"severity":              severity,
-		"enabled":               enabled,
-		"labels":                orEmpty(in.Labels),
-		"references":            orEmpty(in.References),
-		"throttle_time_seconds": in.ThrottleTimeSeconds,
-		"throttle_field":        in.ThrottleField,
-		"max_event_lag_seconds": in.MaxEventLagSeconds,
+		"name":         in.Name,
+		"query_string": in.QueryString,
+		"description":  in.Description,
+		"alert_type":   alertType,
+		"enabled":      enabled,
+		"labels":       orEmpty(in.Labels),
+		"references":   orEmpty(in.References),
 	}
+	putDefaultable(body, in.Severity, in.ThrottleTimeSeconds, in.ThrottleField, in.MaxEventLagSeconds)
 	// Sent only when set: the API reads their absence as "not applicable to this
 	// type", and a zero would fail the positive-value check instead.
 	if cron := strings.TrimSpace(in.ScheduleCron); cron != "" {
@@ -254,6 +248,23 @@ func createAlert(ctx context.Context, c Client, in createAlertArgs) (any, error)
 		body["tests"] = tests
 	}
 	return c.Post(ctx, "/alerts", body)
+}
+
+// putDefaultable sends only the settings the caller chose, so the server fills the
+// rest from the scope's defaults for new alerts.
+func putDefaultable(body map[string]any, severity string, throttle *int, throttleField *string, lag *int) {
+	if s := strings.TrimSpace(severity); s != "" {
+		body["severity"] = s
+	}
+	if throttle != nil {
+		body["throttle_time_seconds"] = *throttle
+	}
+	if throttleField != nil {
+		body["throttle_field"] = *throttleField
+	}
+	if lag != nil {
+		body["max_event_lag_seconds"] = *lag
+	}
 }
 
 type updateAlertArgs struct {
