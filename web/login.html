@@ -684,8 +684,12 @@
                 const params = new URLSearchParams(window.location.search);
                 const inviteToken = params.get('invite');
 
-                const next = safeInternalPath(params.get('next'));
+                // The app puts next in the fragment, which never reaches the
+                // server or its access logs; it can carry a query.
+                const fragment = new URLSearchParams(window.location.hash.slice(1));
+                const next = safeInternalPath(params.get('next') || fragment.get('next'));
                 if (next) sessionStorage.setItem(PENDING_LINK_KEY, next);
+                if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search);
 
                 if (inviteToken) {
                     await this.initInviteFlow(inviteToken);
