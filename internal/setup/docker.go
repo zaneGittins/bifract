@@ -45,6 +45,25 @@ func (d *DockerOps) StartPostgres() (string, error) {
 	return string(out), err
 }
 
+// ReloadCaddy applies the Caddyfile on disk to the running Caddy. A config Caddy
+// rejects is reported and the running one kept; if a graceful reload fails, the
+// container is recreated, which reads the config fresh.
+func (d *DockerOps) ReloadCaddy() error {
+	cfg := []string{"--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"}
+	if out, err := d.compose(append([]string{"exec", "-T", "caddy", "caddy", "validate"}, cfg...)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("the new Caddyfile does not validate, so Caddy keeps its running config: %w", withOutput(err, out))
+	}
+	reloadOut, reloadErr := d.compose(append(append([]string{"exec", "-T", "caddy", "caddy", "reload"}, cfg...), "--force")...).CombinedOutput()
+	if reloadErr == nil {
+		return nil
+	}
+	if out, err := d.compose("up", "-d", "--force-recreate", "caddy").CombinedOutput(); err != nil {
+		return fmt.Errorf("could not apply the new Caddyfile: reload failed (%v) and recreating Caddy failed: %w\n  Run 'docker compose up -d --force-recreate caddy' in %s",
+			withOutput(reloadErr, reloadOut), withOutput(err, out), d.Dir)
+	}
+	return nil
+}
+
 func (d *DockerOps) Down() (string, error) {
 	out, err := d.compose("down", "--remove-orphans").CombinedOutput()
 	return string(out), err

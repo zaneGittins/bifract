@@ -291,26 +291,8 @@ func RunUpgrade(dir string) error {
 		return fmt.Errorf("write caddyfile: %w", err)
 	}
 
-	// Generate or copy TLS certificates for self-signed and custom modes.
-	certsDir := filepath.Join(caddyDir, "certs")
-	switch cfg.SSLMode {
-	case SSLSelfSigned:
-		if err := GenerateSelfSignedCert(cfg.Domain, certsDir); err != nil {
-			printWarn(fmt.Sprintf("self-signed cert: %v", err))
-		}
-	case SSLCustom:
-		if cfg.CertPath != "" && cfg.KeyPath != "" {
-			if err := copyCertsToDir(cfg.CertPath, cfg.KeyPath, certsDir); err != nil {
-				printWarn(fmt.Sprintf("copy custom certs: %v", err))
-			}
-		}
-	}
-
-	// Generate client CA if mTLS mode is enabled (idempotent, no-op if exists).
-	if cfg.IPAccess == IPAccessMTLSApp {
-		if err := GenerateClientCA(filepath.Join(caddyDir, "client-ca")); err != nil {
-			printWarn(fmt.Sprintf("client CA: %v", err))
-		}
+	if err := writeCaddyTLS(cfg); err != nil {
+		printWarn(err.Error())
 	}
 
 	for _, f := range staticInstallFiles {

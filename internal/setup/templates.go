@@ -2,6 +2,8 @@ package setup
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -144,27 +146,8 @@ func WriteAllFiles(cfg *SetupConfig) error {
 		return err
 	}
 
-	// Generate or copy TLS certificates for self-signed and custom modes.
-	certsDir := filepath.Join(dir, "caddy", "certs")
-	switch cfg.SSLMode {
-	case SSLSelfSigned:
-		if err := GenerateSelfSignedCert(cfg.Domain, certsDir); err != nil {
-			return fmt.Errorf("generate self-signed cert: %w", err)
-		}
-	case SSLCustom:
-		if cfg.CertPath != "" && cfg.KeyPath != "" {
-			if err := copyCertsToDir(cfg.CertPath, cfg.KeyPath, certsDir); err != nil {
-				return fmt.Errorf("copy custom certs: %w", err)
-			}
-		}
-	}
-
-	// Generate client CA for mTLS mode.
-	if cfg.IPAccess == IPAccessMTLSApp {
-		caDir := filepath.Join(dir, "caddy", "client-ca")
-		if err := GenerateClientCA(caDir); err != nil {
-			return fmt.Errorf("generate client CA: %w", err)
-		}
+	if err := writeCaddyTLS(cfg); err != nil {
+		return err
 	}
 
 	initPG, err := RenderInitPostgres(cfg)
@@ -190,6 +173,48 @@ func WriteAllFiles(cfg *SetupConfig) error {
 	}
 
 	return nil
+}
+
+// writeCaddyTLS provides the files the rendered Caddyfile names: the server
+// certificate for self-signed and custom TLS, and the client CA for mTLS. Existing
+// self-signed certificates and CAs are kept; custom certificates are recopied.
+func writeCaddyTLS(cfg *SetupConfig) error {
+	certsDir := filepath.Join(cfg.InstallDir, "caddy", "certs")
+	switch cfg.SSLMode {
+	case SSLSelfSigned:
+		if err := GenerateSelfSignedCert(cfg.Domain, certsDir); err != nil {
+			return fmt.Errorf("generate self-signed cert: %w", err)
+		}
+	case SSLCustom:
+		if cfg.CertPath != "" && cfg.KeyPath != "" {
+			if err := copyCertsToDir(cfg.CertPath, cfg.KeyPath, certsDir); err != nil {
+				return fmt.Errorf("copy custom certs: %w", err)
+			}
+		}
+	}
+	if cfg.IPAccess == IPAccessMTLSApp {
+		if err := GenerateClientCA(filepath.Join(cfg.InstallDir, "caddy", "client-ca")); err != nil {
+			return fmt.Errorf("generate client CA: %w", err)
+		}
+	}
+	return nil
+}
+
+// caddyInputs fingerprints what Caddy reads from the install directory, so a change
+// to any of it can be applied to the running container.
+func caddyInputs(dir string) string {
+	h := sha256.New()
+	paths := []string{filepath.Join(dir, "caddy", "Caddyfile"), filepath.Join(dir, "caddy", "client-ca", "ca.pem")}
+	certs, _ := filepath.Glob(filepath.Join(dir, "caddy", "certs", "*"))
+	for _, p := range append(paths, certs...) {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(h, "%s\x00%d\x00", p, len(b))
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // staticInstallFiles are copied verbatim from the embedded templates on both a
