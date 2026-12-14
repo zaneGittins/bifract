@@ -12,7 +12,9 @@ function load() {
   const navigator = { platform: 'Linux' };
   new Function('window', 'document', 'localStorage', read('timezone.js'))(window, document, localStorage);
   new Function('window', 'document', 'navigator', 'TZ', read('utils.js'))(window, document, navigator, window.TZ);
-  new Function('window', 'document', 'TZ', 'Utils', read('dictionaries.js'))(window, document, window.TZ, window.Utils);
+  const App = { hashFor: (level, tab, sub) => `f/F/${tab}/${sub}` };
+  new Function('window', 'App', read('links.js'))(window, App);
+  new Function('window', 'document', 'TZ', 'Utils', 'Links', read('dictionaries.js'))(window, document, window.TZ, window.Utils, window.Links);
   return { D: window.Dictionaries, tbody };
 }
 
@@ -28,6 +30,13 @@ test('the listing shows when each lookup was last updated, with the exact time o
   const td = tbody.innerHTML.match(/<td class="dict-col-meta dict-col-updated" title="([^"]*)">/);
   expect(td, 'updated cell carries the absolute time').not.toBeNull();
   expect(td[1]).toContain(updated.slice(0, 10));
+});
+
+test('a lookup row links to its own page', () => {
+  const { D, tbody } = load();
+  D.filteredDictionaries = [{ id: 'd1', name: 'x', columns: [] }];
+  D.renderDictionaryTable(D.filteredDictionaries);
+  expect(tbody.innerHTML).toContain('<a href="#f/F/dictionaries/d1" class="dict-link" data-id="d1">');
 });
 
 test('a lookup without a timestamp leaves the cell empty', () => {
