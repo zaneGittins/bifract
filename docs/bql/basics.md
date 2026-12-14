@@ -21,11 +21,12 @@ filter | command() | command()
 
 - Start with a filter, or `*` to match every log.
 - A filter can also follow any `|`. It applies to the rows at that point: `level="a" | lowercase(level)` compares the original value, `lowercase(level) | level="a"` the lowercased one.
-- A line starting with `//` is a comment. `//` after query text on the same line is not.
+- `//` at the start of a line or after a space starts a comment that runs to the end of the line. Inside quotes or a regex it is text, and `a//b` is an error, so quote a value such as a URL.
 
 ```
 // failed logons, busiest source first
-event_id=4625 | groupBy(src_ip) | sort(_count, order=desc)
+event_id=4625 // 4625 is a failed logon
+| groupBy(src_ip) | sort(_count, order=desc)
 ```
 
 ## Filters
