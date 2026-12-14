@@ -68,6 +68,11 @@ test.describe('Defaults for new alerts', () => {
       expect(defaults.max_event_lag_seconds).toBe(600);
       expect(defaults.severity).toBe('low');
 
+      // The card reads them back, numbers included.
+      const again = await openPolicies(page, fractal);
+      await expect(again.locator('[data-default="max_event_lag_seconds"]')).toHaveValue('600');
+      await expect(again.locator('[data-default="severity"]')).toHaveValue('low');
+
       await openNewAlert(page, fractal);
       await expect(page.locator('#editorMaxEventLag')).toHaveValue('600');
       await expect(page.locator('#editorAlertSeverity')).toHaveValue('low');

@@ -134,7 +134,7 @@ const AlertPolicyAdmin = {
     // unset, so the built-in value applies. Existing alerts never change.
     renderDefaults() {
         const d = this._defaults || {};
-        const value = (key) => Utils.escapeAttr(d[key] ?? '');
+        const value = (key) => Utils.escapeAttr(String(d[key] ?? ''));
         const seconds = (key, placeholder) => `
             <div class="quota-input-group">
                 <input type="text" inputmode="numeric" pattern="[0-9]*" class="setting-input" placeholder="${placeholder}"
