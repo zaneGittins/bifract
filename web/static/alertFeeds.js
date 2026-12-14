@@ -48,8 +48,8 @@ const AlertFeeds = {
     SUB_TAB_VIEWS: ['alertsView', 'feedAlertsView', 'alertEditorView', 'actionsManageView', 'attackCoverageView', 'alertPoliciesView', 'alertChangesView'],
 
     activateSubTab(name, visibleViewId) {
-        document.querySelectorAll('.alerts-sub-tab').forEach(b => b.classList.remove('active'));
-        document.querySelector(`.alerts-sub-tab[data-subtab="${name}"]`)?.classList.add('active');
+        document.querySelectorAll('#alertsSubTabs .alerts-sub-tab').forEach(b =>
+            b.classList.toggle('active', b.dataset.subtab === name));
 
         for (const id of this.SUB_TAB_VIEWS) {
             const el = document.getElementById(id);
