@@ -29,7 +29,7 @@ func TestClickHouseNeedsReset(t *testing.T) {
 			if (err != nil) != tt.wantErr || got != tt.want {
 				t.Errorf("clickHouseNeedsReset = %v, %v; want %v, err %v", got, err, tt.want, tt.wantErr)
 			}
-			if c := fake.calls(); len(c) != 1 || !strings.Contains(c[0].joined(), "--user default --password pw") {
+			if c := fake.calls(); len(c) != 1 || !strings.Contains(c[0].joined(), "-e CLICKHOUSE_PASSWORD clickhouse clickhouse-client --user default --database logs") {
 				t.Errorf("calls = %+v", c)
 			}
 		})
@@ -121,7 +121,7 @@ func TestRunResetLogsOrder(t *testing.T) {
 	want = append(want, "compose ps --status running -q", "compose stop bifract bifract-ingest",
 		"compose exec -T postgres psql -U bifract -d bifract -tAc "+storage.ModelIDsQuery)
 	for _, stmt := range storage.ResetLogDataStatements(views, tables) {
-		want = append(want, "compose exec -T clickhouse clickhouse-client --user default --password chpw --database logs "+
+		want = append(want, "compose exec -T -e CLICKHOUSE_PASSWORD clickhouse clickhouse-client --user default --database logs "+
 			"--receive_timeout 3600 --send_timeout 3600 --query "+stmt)
 	}
 	want = append(want, "compose exec -T postgres psql -U bifract -d bifract -c "+postgresResetSQL(), "compose up -d --remove-orphans")

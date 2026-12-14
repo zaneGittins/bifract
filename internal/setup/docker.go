@@ -143,11 +143,14 @@ func (d *DockerOps) ExecClickHouse(user, password, sql string) (string, error) {
 	// logs, CREATE TABLE logs_hot) that must resolve against the logs database, not
 	// the client's default. Fully-qualified bookkeeping statements are unaffected.
 	// receive_timeout is raised over the 300s client default: a large DROP ... SYNC
-	// exceeds it and the client dies while the server keeps working.
-	out, err := d.compose("exec", "-T", "clickhouse", "clickhouse-client",
-		"--user", user, "--password", password, "--database", "logs",
+	// exceeds it and the client dies while the server keeps working. The password
+	// goes by environment, since ps shows a command line to every local user.
+	cmd := d.compose("exec", "-T", "-e", "CLICKHOUSE_PASSWORD", "clickhouse", "clickhouse-client",
+		"--user", user, "--database", "logs",
 		"--receive_timeout", chClientTimeoutSec, "--send_timeout", chClientTimeoutSec,
-		"--query", sql).CombinedOutput()
+		"--query", sql)
+	cmd.Env = append(os.Environ(), "CLICKHOUSE_PASSWORD="+password)
+	out, err := cmd.CombinedOutput()
 	msg := out
 	if password != "" {
 		msg = bytes.ReplaceAll(out, []byte(password), []byte("***"))
