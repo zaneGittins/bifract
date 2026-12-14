@@ -46,7 +46,10 @@ test.describe('session expiry', () => {
     await page.route('**/api/v1/auth/user', async route => {
       const res = await route.fetch();
       const body = await res.json();
-      if (shortened && body.user) body.user.session_expires_at = new Date(Date.now() + 30 * 60000).toISOString();
+      if (shortened && body.user) {
+        body.user.session_started_at = new Date(Date.now() - 23.5 * 3600000).toISOString();
+        body.user.session_expires_at = new Date(Date.now() + 30 * 60000).toISOString();
+      }
       await route.fulfill({ response: res, json: body });
     });
     await openSearch(page, fractal);
