@@ -56,8 +56,8 @@ func TestAlertToYAML(t *testing.T) {
 	if strings.Join(y.ActionNames, "|") != "Copy to SOC|IOC list|Page oncall|Zeta webhook" {
 		t.Errorf("action names = %v", y.ActionNames)
 	}
-	if y.Name != "n" || y.QueryString != `a="b"` || y.Severity != "high" || !y.Enabled || y.ThrottleField != "host" ||
-		y.ThrottleTimeSeconds != 60 || y.MaxEventLagSeconds != 30 {
+	if y.Name != "n" || y.QueryString != `a="b"` || y.Severity != "high" || !y.Enabled || deref(y.ThrottleField) != "host" ||
+		deref(y.ThrottleTimeSeconds) != 60 || deref(y.MaxEventLagSeconds) != 30 {
 		t.Errorf("fields not carried: %+v", y)
 	}
 

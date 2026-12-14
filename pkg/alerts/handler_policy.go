@@ -309,3 +309,46 @@ func (h *Handler) HandleExportPolicies(w http.ResponseWriter, r *http.Request) {
 	}
 	h.respondSuccess(w, map[string]string{"content": content})
 }
+
+// HandleGetAlertDefaults returns the scope's defaults for new alerts. Anyone who can
+// open the editor reads them, since they prefill it.
+func (h *Handler) HandleGetAlertDefaults(w http.ResponseWriter, r *http.Request) {
+	fractalID, prismID, ok := h.policyScopeAccess(w, r, rbac.RoleViewer)
+	if !ok {
+		return
+	}
+
+	d, err := h.manager.AlertDefaultsFor(r.Context(), fractalID, prismID)
+	if err != nil {
+		log.Printf("[Alerts] Failed to load alert defaults: %v", err)
+		h.respondError(w, http.StatusInternalServerError, "Failed to load alert defaults")
+		return
+	}
+	h.respondSuccess(w, d)
+}
+
+// HandleSaveAlertDefaults replaces the scope's defaults. Admin only, like the rules.
+func (h *Handler) HandleSaveAlertDefaults(w http.ResponseWriter, r *http.Request) {
+	fractalID, prismID, ok := h.policyScopeAccess(w, r, rbac.RoleAdmin)
+	if !ok {
+		return
+	}
+
+	var d AlertDefaults
+	if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+		h.respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	saved, err := h.manager.SaveAlertDefaults(r.Context(), fractalID, prismID, d, storage.AttributionUser(r.Context()))
+	if err != nil {
+		if errors.Is(err, ErrInvalidAlert) {
+			h.respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		log.Printf("[Alerts] Failed to save alert defaults: %v", err)
+		h.respondError(w, http.StatusInternalServerError, "Failed to save alert defaults")
+		return
+	}
+	h.respondSuccess(w, saved)
+}
