@@ -273,6 +273,27 @@ type ChangeRequestInput struct {
 	Tests   []AlertTest      `json:"tests,omitempty"`
 	// Actions is set only for an actions proposal.
 	Actions *BulkActionChange `json:"actions,omitempty"`
+
+	// sent holds which defaultable settings a decoded request named, so a new alert
+	// it proposes can take the scope's defaults for the rest. Nil for input built in
+	// code, whose definition is already complete.
+	sent *AlertDefaults
+}
+
+// UnmarshalJSON records which defaultable settings the content named, since the
+// definition itself holds plain values that cannot tell unset from zero.
+func (in *ChangeRequestInput) UnmarshalJSON(b []byte) error {
+	type plain ChangeRequestInput
+	if err := json.Unmarshal(b, (*plain)(in)); err != nil {
+		return err
+	}
+	var probe struct {
+		Content *AlertDefaults `json:"content"`
+	}
+	if err := json.Unmarshal(b, &probe); err == nil && probe.Content != nil {
+		in.sent = probe.Content
+	}
+	return nil
 }
 
 // Validate checks a proposal is coherent before it is stored.

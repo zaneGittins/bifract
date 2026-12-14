@@ -98,12 +98,39 @@ func TestCreateAlertSendsTypeSpecificFieldsOnlyWhenSet(t *testing.T) {
 			t.Errorf("%s was sent for an event alert, where it does not apply", field)
 		}
 	}
-	if sent["alert_type"] != "event" || sent["severity"] != "medium" {
-		t.Errorf("defaults not applied: type=%v severity=%v", sent["alert_type"], sent["severity"])
+	if sent["alert_type"] != "event" {
+		t.Errorf("type = %v", sent["alert_type"])
+	}
+	// Left to the server, which fills them from the scope's defaults for new alerts.
+	for _, field := range []string{"severity", "throttle_time_seconds", "throttle_field", "max_event_lag_seconds"} {
+		if _, present := sent[field]; present {
+			t.Errorf("%s was sent although the caller did not choose it", field)
+		}
 	}
 	// An omitted enabled must mean active, which a bare bool's zero value cannot say.
 	if sent["enabled"] != true {
 		t.Errorf("enabled = %v, want true when the caller said nothing", sent["enabled"])
+	}
+}
+
+// An explicit zero is a choice, so it is sent and the scope's default does not apply.
+func TestCreateAlertSendsAnExplicitZero(t *testing.T) {
+	s := serve(t, 200, `{"success":true,"data":{}}`)
+	if _, err := createAlert(context.Background(), s, createAlertArgs{
+		Name: "plain", QueryString: "level=error", Severity: "high",
+		ThrottleTimeSeconds: new(0), MaxEventLagSeconds: new(0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(s.sent, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["severity"] != "high" || sent["throttle_time_seconds"] != float64(0) || sent["max_event_lag_seconds"] != float64(0) {
+		t.Errorf("sent = %v", sent)
+	}
+	if _, present := sent["throttle_field"]; present {
+		t.Error("throttle_field was sent although the caller did not choose it")
 	}
 }
 
