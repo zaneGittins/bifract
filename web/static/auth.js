@@ -111,7 +111,7 @@ const UserPrefs = {
 };
 window.UserPrefs = UserPrefs;
 
-// Global 401 interceptor: redirect to login when session is invalid
+// Global 401 interceptor: off to login, and back here after it, when the session is gone
 (function() {
     const originalFetch = window.fetch;
     window.fetch = function(input, init) {
@@ -119,9 +119,7 @@ window.UserPrefs = UserPrefs;
             if (response.status === 401 && window.location.pathname !== '/login.html') {
                 const url = typeof input === 'string' ? input : (input && input.url) || '';
                 // Don't redirect on auth endpoints (they handle 401 themselves)
-                if (!url.includes('/api/v1/auth/')) {
-                    window.location.href = '/login.html';
-                }
+                if (!url.includes('/api/v1/auth/')) Auth.redirectToLogin();
             }
             return response;
         });
@@ -166,6 +164,7 @@ const Auth = {
 
             const data = await response.json();
             if (data.success) {
+                if (window.SessionExpiry) SessionExpiry.stashReturn();
                 this.currentUser = null;
                 // Scope state is per-user. Left behind on a shared browser, the
                 // next user sees the previous user's fractal name in the selector
@@ -176,11 +175,21 @@ const Auth = {
                 } catch (e) {
                     // localStorage may be unavailable
                 }
+                this._leaving = true;
                 window.location.href = '/login.html';
             }
         } catch (error) {
             console.error('Logout error:', error);
         }
+    },
+
+    // redirectToLogin leaves for the login page once, keeping this tab's place
+    // and unrun query for the return trip.
+    redirectToLogin() {
+        if (this._leaving || window.location.pathname === '/login.html') return;
+        this._leaving = true;
+        if (window.SessionExpiry) SessionExpiry.stashReturn();
+        window.location.href = '/login.html';
     },
 
     async checkCurrentUser() {
@@ -197,10 +206,11 @@ const Auth = {
                     if (data.user && (data.user.force_password_change ||
                                       data.user.mfa_required ||
                                       data.user.mfa_enrollment_required)) {
-                        window.location.href = '/login.html';
+                        this.redirectToLogin();
                         return;
                     }
                     this.currentUser = data.user;
+                    if (window.SessionExpiry) SessionExpiry.update(data.user, response.headers.get('Date'));
                     // Postgres is the source of truth for the display zone; the
                     // localStorage mirror only prevents a flash of UTC before
                     // this lands. Adopting fires the change event, so anything
@@ -290,9 +300,7 @@ const Auth = {
     },
 
     showLoggedOutUI() {
-        if (window.location.pathname !== '/login.html') {
-            window.location.href = '/login.html';
-        }
+        this.redirectToLogin();
     },
 
     isAuthenticated() {

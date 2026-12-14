@@ -42197,6 +42197,9 @@
           "schema_sweep_interval_minutes": {
             "type": "integer"
           },
+          "session_lifetime_hours": {
+            "type": "integer"
+          },
           "timestamp_fields": {
             "type": "array",
             "items": {
@@ -42227,6 +42230,7 @@
           "api_key_rate_limit",
           "pgr_sensitivity_percent",
           "require_mfa",
+          "session_lifetime_hours",
           "dictionary_sources_allow_private",
           "outbound_allow_private",
           "trusted_proxy_cidrs"

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"bifract/pkg/mfa"
+	"bifract/pkg/settings"
 	"bifract/pkg/storage"
 )
 
@@ -292,7 +293,7 @@ func TestMFAVerifyWithAuthenticator(t *testing.T) {
 		t.Fatalf("verify: %d %s", rec.Code, rec.Body.String())
 	}
 	full := sessionCookie(rec)
-	if full == nil || full.Value == pending.Value || full.MaxAge != int(sessionDuration.Seconds()) || !full.HttpOnly {
+	if full == nil || full.Value == pending.Value || full.MaxAge != int(settings.SessionLifetime().Seconds()) || !full.HttpOnly {
 		t.Fatalf("cookie after verify = %+v", full)
 	}
 	if len(db.rows("sessions", row{"session_id": pending.Value})) != 0 {

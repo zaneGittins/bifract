@@ -2350,6 +2350,12 @@ const QueryExecutor = {
                 }
             }
 
+            // A draft is shown, never run: the user had not run it.
+            if (this._restoreDraft()) {
+                if (FractalContext.shouldReload('searchView') && !this.isProcessingSharedQuery) this.loadRecentLogsSample();
+                return;
+            }
+
             // Only attempt to execute or load logs if we're in the search view
             if (!FractalContext.shouldReload('searchView')) return;
 
@@ -2372,6 +2378,19 @@ const QueryExecutor = {
                 this.loadRecentLogsSample();
             }
         }, 0);
+    },
+
+    // _restoreDraft puts back query text that was typed but not run when this
+    // tab last went to the login page.
+    _restoreDraft() {
+        const scope = window.FractalContext?.currentFractal?.id;
+        const text = window.SessionExpiry ? SessionExpiry.takeDraft(scope) : null;
+        const input = this.getElements().queryInput;
+        if (text === null || !input) return false;
+        input.value = text;
+        this.syncSearchVariables();
+        if (window.SyntaxHighlight) SyntaxHighlight.update();
+        return true;
     },
 
     // Hides the results and fields rail while a scope switch is pending.
@@ -7262,6 +7281,7 @@ const QueryExecutor = {
             setTimeout(() => {
                 this._urlSyncMode = 'replace';
                 this.execute();
+                this._restoreDraft();
                 setTimeout(() => { this.isProcessingSharedQuery = false; }, 1000);
             }, 100);
         }, 200);

@@ -43,7 +43,7 @@ Log shippers use a `bifract_ingest_` token. It works only on the ingestion endpo
 
 ## Session
 
-The web UI signs in with a username and password (or OIDC) and gets an `HttpOnly` cookie valid for 24 hours. Use an API key for scripts, so the credential can be scoped and revoked without touching a user account.
+The web UI signs in with a username and password (or OIDC) and gets an `HttpOnly` cookie valid for the [session length](../administration/users-and-roles.md#session-length), 24 hours by default. `GET /api/v1/auth/user` returns the session's start and end as `session_started_at` and `session_expires_at`. Use an API key for scripts, so the credential can be scoped and revoked without touching a user account.
 
 ## Choosing a scope
 

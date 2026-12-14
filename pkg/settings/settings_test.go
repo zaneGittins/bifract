@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"bifract/internal/fakedb"
 	"bifract/pkg/clientip"
@@ -203,4 +204,64 @@ func TestUpdateAnnouncesTheSave(t *testing.T) {
 	if n := len(notices.Matching("pg_notify")); n != 1 {
 		t.Errorf("%d notices after a save, want 1", n)
 	}
+}
+
+func TestSessionLifetimeSetting(t *testing.T) {
+	for _, tc := range []struct {
+		name, stored string
+		want         time.Duration
+	}{
+		{"default when unset", "", 24 * time.Hour},
+		{"stored value", "8", 8 * time.Hour},
+		{"below the floor keeps the default", "0", 24 * time.Hour},
+		{"above the ceiling keeps the default", "721", 24 * time.Hour},
+		{"unreadable keeps the default", "a day", 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initial := map[string]string{}
+			if tc.stored != "" {
+				initial["session_lifetime_hours"] = tc.stored
+			}
+			kvSettings(t, initial)
+			if got := SessionLifetime(); got != tc.want {
+				t.Errorf("SessionLifetime() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("without loaded settings", func(t *testing.T) {
+		if got := SessionLifetime(); got != 24*time.Hour {
+			t.Errorf("SessionLifetime() = %v, want 24h", got)
+		}
+	})
+
+	t.Run("admin update is bounded, persisted and live", func(t *testing.T) {
+		rows := kvSettings(t, nil)
+		h := NewHandler(nil)
+		post := func(body string) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			h.HandleUpdate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/settings", strings.NewReader(body)))
+			return rec
+		}
+		for _, bad := range []string{"0", "721", "-3"} {
+			if rec := post(`{"session_lifetime_hours":` + bad + `}`); rec.Code != http.StatusBadRequest {
+				t.Errorf("%s hours: status %d", bad, rec.Code)
+			}
+		}
+		if _, saved := rows["session_lifetime_hours"]; saved {
+			t.Error("an out-of-range lifetime was persisted")
+		}
+		if rec := post(`{"session_lifetime_hours":720}`); rec.Code != http.StatusOK {
+			t.Fatalf("valid lifetime: %d %s", rec.Code, rec.Body.String())
+		}
+		if rows["session_lifetime_hours"] != "720" || SessionLifetime() != 720*time.Hour {
+			t.Errorf("persisted %q, in force %v", rows["session_lifetime_hours"], SessionLifetime())
+		}
+		if rec := post(`{"alert_eval_interval_seconds":120}`); rec.Code != http.StatusOK {
+			t.Fatalf("unrelated save: %d", rec.Code)
+		}
+		if SessionLifetime() != 720*time.Hour {
+			t.Errorf("unrelated save changed the lifetime to %v", SessionLifetime())
+		}
+	})
 }

@@ -67,6 +67,13 @@ const (
 	maxPgrSensitivityPercent     = 50.0 // ceiling: past this "high" stops meaning anything
 )
 
+// Sign-in session lifetime. Fixed from sign in; there is no sliding renewal.
+const (
+	defaultSessionLifetimeHours = 24
+	minSessionLifetimeHours     = 1
+	maxSessionLifetimeHours     = 30 * 24
+)
+
 // Settings holds all Bifract configuration
 type Settings struct {
 	TimestampFields          []TimestampField `json:"timestamp_fields"`
@@ -103,6 +110,8 @@ type Settings struct {
 	// their second factor, and API keys are unaffected: they are not interactive
 	// logins and carry their own scoping and revocation.
 	RequireMFA bool `json:"require_mfa"`
+	// SessionLifetimeHours is how long a new sign-in session lasts.
+	SessionLifetimeHours int `json:"session_lifetime_hours"`
 	// DictionarySourcesAllowPrivate lets a lookup's source URL reach private and
 	// loopback addresses, for a list hosted inside the deployment's own network.
 	// Off by default so a source URL cannot be pointed at internal services.
@@ -252,6 +261,7 @@ func defaults() *Settings {
 		SchemaSweepIntervalMinutes: defaultSchemaSweepIntervalMinutes,
 		APIKeyRateLimit:            defaultAPIKeyRateLimit,
 		PgrSensitivityPercent:      defaultPgrSensitivityPercent,
+		SessionLifetimeHours:       defaultSessionLifetimeHours,
 		TrustedProxyCIDRs:          append([]string(nil), clientip.DefaultTrustedProxies...),
 	}
 }
@@ -334,6 +344,12 @@ func load(pg *storage.PostgresClient) (*Settings, error) {
 	// Load require_mfa
 	if v := rows["require_mfa"]; v != "" {
 		s.RequireMFA = v == "true"
+	}
+
+	if v := rows["session_lifetime_hours"]; v != "" {
+		if n, err := strconv.Atoi(v); err == nil && validSessionLifetime(n) {
+			s.SessionLifetimeHours = n
+		}
 	}
 
 	if v := rows[DictionarySourcesAllowPrivateKey]; v != "" {
@@ -438,6 +454,23 @@ func clampRecallConcurrency(n int) int {
 	return n
 }
 
+func validSessionLifetime(hours int) bool {
+	return hours >= minSessionLifetimeHours && hours <= maxSessionLifetimeHours
+}
+
+// SessionLifetime is how long a session started now lasts.
+func SessionLifetime() time.Duration {
+	hours := defaultSessionLifetimeHours
+	if globalSettings != nil {
+		globalSettings.mu.RLock()
+		if validSessionLifetime(globalSettings.SessionLifetimeHours) {
+			hours = globalSettings.SessionLifetimeHours
+		}
+		globalSettings.mu.RUnlock()
+	}
+	return time.Duration(hours) * time.Hour
+}
+
 // Get returns a copy of the current settings
 func Get() Settings {
 	if globalSettings == nil {
@@ -455,6 +488,7 @@ func Get() Settings {
 			RecallMaxBytesRead:         0,
 			APIKeyRateLimit:            defaultAPIKeyRateLimit,
 			PgrSensitivityPercent:      defaultPgrSensitivityPercent,
+			SessionLifetimeHours:       defaultSessionLifetimeHours,
 			RecallConcurrency:          defaultRecallConcurrency,
 			QueryCPUPercent:            storage.DefaultQueryCPUPercent,
 			QueryMemoryPercent:         storage.DefaultQueryMemoryPercent,
@@ -470,6 +504,7 @@ func Get() Settings {
 		APIKeyRateLimit:               globalSettings.APIKeyRateLimit,
 		PgrSensitivityPercent:         globalSettings.PgrSensitivityPercent,
 		RequireMFA:                    globalSettings.RequireMFA,
+		SessionLifetimeHours:          globalSettings.SessionLifetimeHours,
 		DictionarySourcesAllowPrivate: globalSettings.DictionarySourcesAllowPrivate,
 		OutboundAllowPrivate:          globalSettings.OutboundAllowPrivate,
 		TrustedProxyCIDRs:             append([]string{}, globalSettings.TrustedProxyCIDRs...),
@@ -504,6 +539,7 @@ func (g *Settings) assignLocked(s *Settings) error {
 	g.APIKeyRateLimit = s.APIKeyRateLimit
 	g.PgrSensitivityPercent = s.PgrSensitivityPercent
 	g.RequireMFA = s.RequireMFA
+	g.SessionLifetimeHours = s.SessionLifetimeHours
 	g.DictionarySourcesAllowPrivate = s.DictionarySourcesAllowPrivate
 	g.OutboundAllowPrivate = s.OutboundAllowPrivate
 	g.TrustedProxyCIDRs = s.TrustedProxyCIDRs
@@ -537,6 +573,9 @@ func Update(s *Settings) error {
 	// can read the database.
 	if s.RequireMFA && !mfa.KeyAvailable() {
 		return validationErrorf("Two-factor authentication needs BIFRACT_PASSWORD_PEPPER set so enrollment secrets can be encrypted at rest")
+	}
+	if !validSessionLifetime(s.SessionLifetimeHours) {
+		return validationErrorf("Session length must be between %d hour and %d days", minSessionLifetimeHours, maxSessionLifetimeHours/24)
 	}
 	// nil is what a client that never sent the field leaves behind when it
 	// decodes onto a zero value; only an explicit empty list trusts nobody.
@@ -625,6 +664,9 @@ func Update(s *Settings) error {
 		return err
 	}
 	if err := globalSettings.pg.SetSetting(ctx, "require_mfa", fmt.Sprintf("%t", s.RequireMFA)); err != nil {
+		return err
+	}
+	if err := globalSettings.pg.SetSetting(ctx, "session_lifetime_hours", strconv.Itoa(s.SessionLifetimeHours)); err != nil {
 		return err
 	}
 	if err := globalSettings.pg.SetSetting(ctx, DictionarySourcesAllowPrivateKey, fmt.Sprintf("%t", s.DictionarySourcesAllowPrivate)); err != nil {

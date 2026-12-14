@@ -34,7 +34,7 @@ const SettingsView = {
         ['alertTimeoutSettings', 'queryTimeoutSettings', 'queryCPUPercentSettings', 'queryMemoryPercentSettings', 'alertEvalIntervalSettings',
          'recallTimeoutSettings', 'recallMaxBytesSettings', 'recallConcurrencySettings',
          'recallCPUPercentSettings', 'recallMemoryPercentSettings', 'schemaSweepIntervalSettings',
-         'pgrSensitivitySettings', 'alertRevisionRetentionSettings'].forEach(id => {
+         'pgrSensitivitySettings', 'alertRevisionRetentionSettings', 'sessionLifetimeSettings'].forEach(id => {
             const select = document.getElementById(id);
             if (select) select.addEventListener('change', () => this.saveSettings(select));
         });
@@ -583,6 +583,15 @@ const SettingsView = {
                 if (requireMFAToggle) {
                     requireMFAToggle.checked = data.settings.require_mfa === true;
                 }
+                const sessionLifetimeSelect = document.getElementById('sessionLifetimeSettings');
+                if (sessionLifetimeSelect) {
+                    const hours = String(data.settings.session_lifetime_hours || 24);
+                    // A value set outside these presets (API, older client) still shows truthfully.
+                    if (![...sessionLifetimeSelect.options].some(o => o.value === hours)) {
+                        sessionLifetimeSelect.add(new Option(`${hours} hours`, hours));
+                    }
+                    sessionLifetimeSelect.value = hours;
+                }
                 const dictSourcesToggle = document.getElementById('dictSourcesAllowPrivateToggle');
                 if (dictSourcesToggle) {
                     dictSourcesToggle.checked = data.settings.dictionary_sources_allow_private === true;
@@ -636,6 +645,7 @@ const SettingsView = {
                     schema_sweep_interval_minutes: parseInt(document.getElementById('schemaSweepIntervalSettings')?.value || '15', 10),
                     pgr_sensitivity_percent: parseFloat(document.getElementById('pgrSensitivitySettings')?.value || '2'),
                     require_mfa: document.getElementById('requireMFAToggle')?.checked === true,
+                    session_lifetime_hours: parseInt(document.getElementById('sessionLifetimeSettings')?.value || '24', 10),
                     dictionary_sources_allow_private: document.getElementById('dictSourcesAllowPrivateToggle')?.checked === true,
                     outbound_allow_private: document.getElementById('outboundAllowPrivateToggle')?.checked === true
                 })

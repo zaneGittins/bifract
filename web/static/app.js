@@ -27,7 +27,13 @@ const App = {
         if (typeof next !== 'string') return false;
         next = next.replace(/[\t\n\r]/g, '');
         if (!next || next[0] !== '/' || next[1] === '/' || next[1] === '\\') return false;
-        if (next === window.location.pathname + window.location.search) return false;
+        const here = window.location.pathname + window.location.search;
+        const target = new URL(next, window.location.origin);
+        // Only the hash differs: replacing would not reload, so route in place.
+        if (target.pathname + target.search === here) {
+            if (target.hash !== window.location.hash) history.replaceState(null, '', next);
+            return false;
+        }
         window.location.replace(next);
         return true;
     },

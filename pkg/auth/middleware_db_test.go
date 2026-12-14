@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"bifract/pkg/fractals"
 	"bifract/pkg/storage"
@@ -40,6 +41,13 @@ func TestAuthMiddlewareSessionUser(t *testing.T) {
 	// No prism selected: no prism role is resolved or claimed.
 	if _, ok := next.ctx.Value("prism_role").(string); ok {
 		t.Error("prism_role set with no prism in scope")
+	}
+	stored := db.rows("sessions", row{"session_id": sid})[0]
+	for key, col := range map[string]string{"session_expires_at": "expires_at", "session_started_at": "created_at"} {
+		want := stored[col].(time.Time)
+		if got, _ := next.ctx.Value(key).(time.Time); !got.Equal(want) {
+			t.Errorf("%s = %v, want %v", key, got, want)
+		}
 	}
 }
 

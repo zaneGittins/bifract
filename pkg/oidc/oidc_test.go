@@ -177,7 +177,7 @@ func newHarness(t *testing.T, configure func(*Config)) *harness {
 	if configure != nil {
 		configure(cfg)
 	}
-	h, err := NewHandler(cfg, client, hs.createSession, hs.logEvent, true)
+	h, err := NewHandler(cfg, client, hs.startSession, hs.logEvent, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,14 +185,17 @@ func newHarness(t *testing.T, configure func(*Config)) *harness {
 	return hs
 }
 
-func (hs *harness) createSession(username string) (string, error) {
+// startSession stands in for auth.StartSSOSession, whose cookie flags are
+// tested in pkg/auth.
+func (hs *harness) startSession(w http.ResponseWriter, username string) error {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 	if hs.sessErr != nil {
-		return "", hs.sessErr
+		return hs.sessErr
 	}
 	hs.sessions = append(hs.sessions, username)
-	return "session-for-" + username, nil
+	http.SetCookie(w, &http.Cookie{Name: "bifract_session", Value: "session-for-" + username, Path: "/"})
+	return nil
 }
 
 func (hs *harness) logEvent(event, user, _, detail string) {
@@ -370,13 +373,8 @@ func TestCallbackSignsInExistingUser(t *testing.T) {
 	if loc := redirectedTo(t, rec); loc != "/" {
 		t.Fatalf("redirected to %q: events %v", loc, hs.events)
 	}
-	c := sessionCookie(rec)
-	if c == nil || c.Value != "session-for-alice" {
+	if c := sessionCookie(rec); c == nil || c.Value != "session-for-alice" {
 		t.Fatalf("session cookie = %+v", c)
-	}
-	// SameSite=Lax is the strictest mode that survives the IdP's cross-site redirect.
-	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" || c.MaxAge != 86400 {
-		t.Errorf("cookie flags = %+v", c)
 	}
 	if len(hs.inserts()) != 0 {
 		t.Error("existing user was provisioned again")
@@ -397,9 +395,6 @@ func TestCallbackSecureCookieFollowsConfig(t *testing.T) {
 	hs.h.secureCookies = false
 	hs.subjects["sub-123"] = userRec{username: "alice", enabled: true}
 	rec := hs.signIn(nil)
-	if c := sessionCookie(rec); c == nil || c.Secure {
-		t.Fatalf("cookie = %+v, want non-Secure for a plain-HTTP deployment", c)
-	}
 	// Browsers reject a __Host- cookie that is not Secure.
 	if c := stateCookieIn(rec); c == nil || c.Name != "bifract_oidc" || c.Secure {
 		t.Fatalf("state cookie = %+v, want plain bifract_oidc", c)

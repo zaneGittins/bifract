@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"bifract/pkg/settings"
+
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -33,8 +35,9 @@ func TestHandleLoginSuccess(t *testing.T) {
 	if c == nil || c.Value == "" {
 		t.Fatal("no session cookie")
 	}
-	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.MaxAge != int(sessionDuration.Seconds()) {
-		t.Errorf("cookie = %+v, want HttpOnly, Secure, SameSite=Strict, Path=/, MaxAge=%d", c, int(sessionDuration.Seconds()))
+	lifetime := settings.SessionLifetime()
+	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.MaxAge != int(lifetime.Seconds()) {
+		t.Errorf("cookie = %+v, want HttpOnly, Secure, SameSite=Strict, Path=/, MaxAge=%d", c, int(lifetime.Seconds()))
 	}
 
 	stored := db.rows("sessions", row{"session_id": c.Value})
@@ -45,8 +48,9 @@ func TestHandleLoginSuccess(t *testing.T) {
 	if s["username"] != "alice" || s["mfa_pending"] != false || s["selected_fractal"] != defaultFractalID {
 		t.Errorf("session = %v, want alice, not pending, on the default fractal", s)
 	}
-	if exp := s["expires_at"].(time.Time); time.Until(exp) < sessionDuration-time.Minute || time.Until(exp) > sessionDuration {
-		t.Errorf("session expires in %v, want %v", time.Until(exp), sessionDuration)
+	exp := s["expires_at"].(time.Time)
+	if time.Until(exp) < lifetime-time.Minute || time.Until(exp) > lifetime {
+		t.Errorf("session expires in %v, want %v", time.Until(exp), lifetime)
 	}
 	if db.user("alice")["last_login"] == nil {
 		t.Error("last_login not recorded")
@@ -55,6 +59,13 @@ func TestHandleLoginSuccess(t *testing.T) {
 	user := body["user"].(map[string]any)
 	if user["username"] != "alice" || user["is_admin"] != true || user["mfa_required"] != nil || user["force_password_change"] != nil {
 		t.Errorf("user = %v", user)
+	}
+	created := s["created_at"].(time.Time)
+	if user["session_started_at"] != created.UTC().Format(time.RFC3339) {
+		t.Errorf("session_started_at = %v, want %s", user["session_started_at"], created.UTC().Format(time.RFC3339))
+	}
+	if user["session_expires_at"] != exp.UTC().Format(time.RFC3339) {
+		t.Errorf("session_expires_at = %v, want %s", user["session_expires_at"], exp.UTC().Format(time.RFC3339))
 	}
 
 	// The account's count was reset: a full budget of failures is needed to
@@ -104,8 +115,8 @@ func TestHandleLoginWithAuthenticator(t *testing.T) {
 	if db.user("alice")["last_login"] != nil {
 		t.Error("last_login recorded before the second factor")
 	}
-	if user := decodeBody(t, rec)["user"].(map[string]any); user["mfa_required"] != true {
-		t.Errorf("user = %v, want mfa_required", user)
+	if user := decodeBody(t, rec)["user"].(map[string]any); user["mfa_required"] != true || user["session_expires_at"] != nil {
+		t.Errorf("user = %v, want mfa_required and no session expiry", user)
 	}
 	if rec, next := throughMiddleware(h, http.MethodGet, "/api/v1/query", c.Value, nil); next.called || rec.Code != http.StatusForbidden {
 		t.Errorf("pending session reached the API: %d", rec.Code)
@@ -336,16 +347,44 @@ func TestLoginSelectsAnAccessibleFractal(t *testing.T) {
 	}
 }
 
-func TestCreateSessionForUser(t *testing.T) {
+// The admin's session length decides both the stored expiry and the cookie.
+func TestSessionLifetimeFollowsSetting(t *testing.T) {
+	t.Setenv("BIFRACT_PASSWORD_PEPPER", testPepper)
+	loadSettings(t, map[string]string{"session_lifetime_hours": "8"})
 	h, db := newDBHandler(t)
-	db.addUser("sso", viaSSO, asAdmin)
-	sid, err := h.CreateSessionForUser("sso")
-	if err != nil {
-		t.Fatal(err)
+	db.addUser("alice")
+
+	rec := login(h, "alice", userPassword, "203.0.113.9")
+	c := sessionCookie(rec)
+	if c == nil || c.MaxAge != 8*3600 {
+		t.Fatalf("cookie = %+v, want MaxAge %d", c, 8*3600)
 	}
-	s := db.rows("sessions", row{"session_id": sid})
-	if len(s) != 1 || s[0]["username"] != "sso" || s[0]["mfa_pending"] != false {
-		t.Errorf("sessions = %v", s)
+	exp := db.rows("sessions", row{"session_id": c.Value})[0]["expires_at"].(time.Time)
+	if d := time.Until(exp); d < 8*time.Hour-time.Minute || d > 8*time.Hour {
+		t.Errorf("session expires in %v, want 8h", d)
+	}
+}
+
+// SSO sign in gets the same session and cookie as a password sign in, except
+// SameSite=Lax, the strictest mode that survives the IdP's cross-site redirect.
+func TestStartSSOSession(t *testing.T) {
+	loadSettings(t, map[string]string{"session_lifetime_hours": "12"})
+	for _, secure := range []bool{true, false} {
+		h, db := newDBHandler(t)
+		h.secureCookies = secure
+		db.addUser("sso", viaSSO, asAdmin)
+		rec := httptest.NewRecorder()
+		if err := h.StartSSOSession(rec, "sso"); err != nil {
+			t.Fatal(err)
+		}
+		c := sessionCookie(rec)
+		if c == nil || !c.HttpOnly || c.Secure != secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" || c.MaxAge != 12*3600 {
+			t.Fatalf("cookie = %+v, want HttpOnly, Secure=%v, SameSite=Lax, Path=/, MaxAge=%d", c, secure, 12*3600)
+		}
+		s := db.rows("sessions", row{"session_id": c.Value})
+		if len(s) != 1 || s[0]["username"] != "sso" || s[0]["mfa_pending"] != false {
+			t.Errorf("sessions = %v", s)
+		}
 	}
 }
 
