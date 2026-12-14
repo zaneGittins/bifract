@@ -116,6 +116,13 @@ test.describe('context', () => {
     expect(ctxOf(AC, '* | match(dict="geo", field=sr')).toMatchObject({ kind: 'fieldName', partial: 'sr' });
   });
 
+  test('comments neither open nor confuse a lookup slot', () => {
+    const { AC } = load();
+    expect(ctxOf(AC, '* | head(5) // match(dict=').kind).toBe('comment');
+    const q = "// don't (count) this\n* | match( // pick one\n  dict=\"geo\", field=ip, column=";
+    expect(ctxOf(AC, q)).toMatchObject({ kind: 'lookupColumn', role: 'key', dict: 'geo' });
+  });
+
   test('outside match() nothing changes', () => {
     const { AC } = load();
     expect(ctxOf(AC, '* | groupby(dict=').kind).toBe('value');
