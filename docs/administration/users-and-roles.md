@@ -97,7 +97,7 @@ To require it for everyone, open **Settings > Security** and turn on **Require t
 
 A sign in lasts 24 hours by default, whether by password, two-factor code or SSO. Activity never extends it. To change it, open **Settings > Security** and pick a **Session length** from 1 hour to 30 days. The change applies to new sign ins.
 
-- An hour before a session ends, and again five minutes before, a warning offers **Sign in again**. It opens the sign-in page in a new tab; once you sign in there, every open tab moves to the new session and keeps its work.
+- An hour before a session ends, and again five minutes before, a warning offers **Sign in again** (sessions of two hours or less get only the five minute warning). It opens the sign-in page in a new tab; once you sign in there, every open tab moves to the new session and keeps its work.
 - If a session ends anyway, signing in returns you to the same page, with any query you had typed but not run back in the editor.
 
 ## Failed sign-in limits

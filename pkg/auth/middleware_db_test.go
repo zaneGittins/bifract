@@ -42,9 +42,12 @@ func TestAuthMiddlewareSessionUser(t *testing.T) {
 	if _, ok := next.ctx.Value("prism_role").(string); ok {
 		t.Error("prism_role set with no prism in scope")
 	}
-	want := db.rows("sessions", row{"session_id": sid})[0]["expires_at"].(time.Time)
-	if got, _ := next.ctx.Value("session_expires_at").(time.Time); !got.Equal(want) {
-		t.Errorf("session_expires_at = %v, want %v", got, want)
+	stored := db.rows("sessions", row{"session_id": sid})[0]
+	for key, col := range map[string]string{"session_expires_at": "expires_at", "session_started_at": "created_at"} {
+		want := stored[col].(time.Time)
+		if got, _ := next.ctx.Value(key).(time.Time); !got.Equal(want) {
+			t.Errorf("%s = %v, want %v", key, got, want)
+		}
 	}
 }
 

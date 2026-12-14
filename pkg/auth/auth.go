@@ -896,10 +896,11 @@ func (h *AuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		resp.Message = "Enter your verification code"
 		resp.User.(map[string]interface{})["mfa_required"] = true
 	} else {
-		resp.User.(map[string]interface{})["session_expires_at"] = formatSessionExpiry(session.ExpiresAt)
-	}
-	if !mfaPending && mfaEnrollmentRequired(user) {
-		resp.User.(map[string]interface{})["mfa_enrollment_required"] = true
+		resp.User.(map[string]interface{})["session_started_at"] = formatSessionTime(session.CreatedAt)
+		resp.User.(map[string]interface{})["session_expires_at"] = formatSessionTime(session.ExpiresAt)
+		if mfaEnrollmentRequired(user) {
+			resp.User.(map[string]interface{})["mfa_enrollment_required"] = true
+		}
 	}
 	if user.ForcePasswordChange {
 		resp.User.(map[string]interface{})["force_password_change"] = true
@@ -975,7 +976,10 @@ func (h *AuthHandler) HandleCurrentUser(w http.ResponseWriter, r *http.Request) 
 		userData["mfa_enrollment_required"] = true
 	}
 	if expires, ok := r.Context().Value("session_expires_at").(time.Time); ok {
-		userData["session_expires_at"] = formatSessionExpiry(expires)
+		userData["session_expires_at"] = formatSessionTime(expires)
+	}
+	if started, ok := r.Context().Value("session_started_at").(time.Time); ok {
+		userData["session_started_at"] = formatSessionTime(started)
 	}
 
 	api.WriteJSON(w, http.StatusOK, Response{
@@ -984,8 +988,8 @@ func (h *AuthHandler) HandleCurrentUser(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// formatSessionExpiry renders a session's end for the client's sign-out warning.
-func formatSessionExpiry(t time.Time) string {
+// formatSessionTime renders a session's start or end for the client's sign-out warning.
+func formatSessionTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
@@ -1440,6 +1444,7 @@ func (h *AuthHandler) AuthMiddleware(next http.Handler) http.Handler {
 					ctx = context.WithValue(ctx, storage.AttributionUserKey, user.Username)
 					ctx = context.WithValue(ctx, "mfa_pending", session.MFAPending)
 					ctx = context.WithValue(ctx, "session_expires_at", session.ExpiresAt)
+					ctx = context.WithValue(ctx, "session_started_at", session.CreatedAt)
 
 					// A session that has passed the password but not the second
 					// factor authorizes nothing beyond finishing that step. The

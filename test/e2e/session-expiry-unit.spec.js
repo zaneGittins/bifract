@@ -15,8 +15,8 @@ test.use({ storageState: { cookies: [], origins: [] } });
 const PAGE = '<textarea id="queryInput"></textarea>';
 
 // state is the server: its clock, the session's end, and how /auth/user answers.
-async function load(page, { expiresAt, location = '/' } = {}) {
-  const state = { now: T0, expiresAt, username: 'analyst', status: 200, mfaPending: false };
+async function load(page, { expiresAt, startedAt = T0 - 22 * HOUR, location = '/' } = {}) {
+  const state = { now: T0, expiresAt, startedAt, username: 'analyst', status: 200, mfaPending: false };
   await page.clock.install({ time: T0 });
   await page.context().route(`${ORIGIN}/**`, route => {
     const url = new URL(route.request().url());
@@ -24,7 +24,10 @@ async function load(page, { expiresAt, location = '/' } = {}) {
       const headers = { date: new Date(state.now).toUTCString() };
       if (state.status !== 200) return route.fulfill({ status: state.status, headers, json: { success: false } });
       const user = { username: state.username, display_timezone: 'UTC' };
-      if (state.expiresAt) user.session_expires_at = new Date(state.expiresAt).toISOString();
+      if (state.expiresAt) {
+        user.session_expires_at = new Date(state.expiresAt).toISOString();
+        user.session_started_at = new Date(state.startedAt).toISOString();
+      }
       if (state.mfaPending) user.mfa_required = true;
       return route.fulfill({ headers, json: { success: true, user } });
     }
@@ -77,6 +80,16 @@ test('a dismissed warning stays dismissed until the next stage', async ({ page }
   await expect(warnings(page)).toHaveCount(0);
   await advance(page, state, 16 * MIN);
   await expect(warnings(page)).toHaveCount(1);
+});
+
+test('a session of two hours or less skips the hour warning but keeps the last one', async ({ page }) => {
+  const state = await load(page, { startedAt: T0, expiresAt: T0 + HOUR });
+  await expect(warnings(page)).toHaveCount(0);
+  await advance(page, state, 30 * MIN);
+  await expect(warnings(page)).toHaveCount(0);
+  await advance(page, state, 26 * MIN);
+  await expect(warnings(page)).toHaveCount(1);
+  await expect(warnings(page)).toContainText('Your session ends at 13:00 UTC');
 });
 
 test('a tab whose timers never fired warns as soon as it is looked at', async ({ page }) => {

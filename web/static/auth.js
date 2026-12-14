@@ -210,7 +210,7 @@ const Auth = {
                         return;
                     }
                     this.currentUser = data.user;
-                    if (window.SessionExpiry) SessionExpiry.update(data.user.session_expires_at, response.headers.get('Date'));
+                    if (window.SessionExpiry) SessionExpiry.update(data.user, response.headers.get('Date'));
                     // Postgres is the source of truth for the display zone; the
                     // localStorage mirror only prevents a flash of UTC before
                     // this lands. Adopting fires the change event, so anything

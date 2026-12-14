@@ -60,6 +60,10 @@ func TestHandleLoginSuccess(t *testing.T) {
 	if user["username"] != "alice" || user["is_admin"] != true || user["mfa_required"] != nil || user["force_password_change"] != nil {
 		t.Errorf("user = %v", user)
 	}
+	created := s["created_at"].(time.Time)
+	if user["session_started_at"] != created.UTC().Format(time.RFC3339) {
+		t.Errorf("session_started_at = %v, want %s", user["session_started_at"], created.UTC().Format(time.RFC3339))
+	}
 	if user["session_expires_at"] != exp.UTC().Format(time.RFC3339) {
 		t.Errorf("session_expires_at = %v, want %s", user["session_expires_at"], exp.UTC().Format(time.RFC3339))
 	}

@@ -253,6 +253,7 @@ func TestHandleCurrentUser(t *testing.T) {
 	ctx = context.WithValue(ctx, "mfa_pending", true)
 	expires := time.Date(2026, 12, 14, 18, 30, 0, 0, time.FixedZone("MST", -7*3600))
 	ctx = context.WithValue(ctx, "session_expires_at", expires)
+	ctx = context.WithValue(ctx, "session_started_at", expires.Add(-8*time.Hour))
 
 	h, _ := newTestHandler()
 	rec := httptest.NewRecorder()
@@ -275,6 +276,7 @@ func TestHandleCurrentUser(t *testing.T) {
 		"force_password_change": true,
 		"mfa_required":          true,
 		"session_expires_at":    "2026-12-15T01:30:00Z",
+		"session_started_at":    "2026-12-14T17:30:00Z",
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -296,8 +298,10 @@ func TestHandleCurrentUser(t *testing.T) {
 		}
 	}
 	// An API key has no session, so no expiry is claimed.
-	if _, ok := got["session_expires_at"]; ok {
-		t.Error("session_expires_at set without a session")
+	for _, k := range []string{"session_expires_at", "session_started_at"} {
+		if _, ok := got[k]; ok {
+			t.Errorf("%s set without a session", k)
+		}
 	}
 }
 

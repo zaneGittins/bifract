@@ -3,12 +3,15 @@
 // clock, so sleep and background-tab timer throttling cannot make a warning late.
 const SessionExpiry = {
     WARN_AT: [60 * 60000, 5 * 60000],
+    // A session this short would raise the hour warning at sign in.
+    SHORT_SESSION_MS: 2 * 60 * 60000,
     RECHECK_MS: 30000,
     MAX_SLEEP_MS: 60000,
     PENDING_LINK_KEY: 'bifract-pending-link',
     DRAFT_KEY: 'bifract-query-draft',
 
     expiresAt: 0,
+    stages: [],
     skew: 0,
     _shown: 0,
     _waiting: false,
@@ -29,14 +32,14 @@ const SessionExpiry = {
         } catch (e) { /* unsupported; focus covers it */ }
     },
 
-    // update adopts the session end from /auth/user. dateHeader is that
+    // update adopts the session from an /auth/user answer. dateHeader is that
     // response's Date, so the expiry is measured on the server's clock.
-    update(expiresAt, dateHeader) {
+    update(user, dateHeader) {
         this._start();
         this._lastCheck = Date.now();
         const server = Date.parse(dateHeader || '');
         if (Number.isFinite(server)) this.skew = server - Date.now();
-        const ms = Date.parse(expiresAt || '');
+        const ms = Date.parse(user?.session_expires_at || '');
         if (!Number.isFinite(ms)) {
             this._reset(0);
             return;
@@ -44,6 +47,9 @@ const SessionExpiry = {
         if (ms !== this.expiresAt) {
             const renewed = this.expiresAt && ms > this.expiresAt && (this._shown || this._waiting);
             this._reset(ms);
+            const started = Date.parse(user.session_started_at || '');
+            const short = Number.isFinite(started) && ms - started <= this.SHORT_SESSION_MS;
+            this.stages = short ? this.WARN_AT.filter(t => t < this.WARN_AT[0]) : this.WARN_AT;
             if (renewed && window.Toast) Toast.success('Signed in again', `Your session now ends ${this._label(ms, true)}.`);
         }
         this._tick();
@@ -70,7 +76,7 @@ const SessionExpiry = {
             this._timer = setTimeout(() => this._tick(), this.RECHECK_MS);
             return;
         }
-        const passed = this.WARN_AT.filter(t => left <= t);
+        const passed = this.stages.filter(t => left <= t);
         const stage = passed.length ? Math.min(...passed) : 0;
         if (stage && stage !== this._shown) {
             this._shown = stage;
@@ -79,7 +85,7 @@ const SessionExpiry = {
         const active = this._shown || this._waiting;
         if (active && !document.hidden && Date.now() - this._lastCheck >= this.RECHECK_MS) this.recheck();
 
-        const nextStage = Math.max(0, ...this.WARN_AT.filter(t => t < left));
+        const nextStage = Math.max(0, ...this.stages.filter(t => t < left));
         let wait = Math.min(left - nextStage, this.MAX_SLEEP_MS);
         if (active) wait = Math.min(wait, this.RECHECK_MS);
         this._timer = setTimeout(() => this._tick(), wait + 50);
@@ -143,7 +149,7 @@ const SessionExpiry = {
                 window.location.reload();
                 return;
             }
-            this.update(user.session_expires_at, res.headers.get('Date'));
+            this.update(user, res.headers.get('Date'));
         } catch (e) {
             // Offline or mid-restart: the next tick tries again.
         } finally {
