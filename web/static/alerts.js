@@ -2133,7 +2133,9 @@ maxEventLagSeconds: ${alert.max_event_lag_seconds}` : ''}`;
         this.setupAlertSqlToggle();
 
         // Loading an existing alert also loads its actions, pre-selected.
-        this._editorReady = alertId ? this.loadAlertIntoEditor(alertId) : this.loadActionsIntoEditor();
+        this._editorReady = alertId
+            ? this.loadAlertIntoEditor(alertId)
+            : Promise.all([this.loadActionsIntoEditor(), this.applyAlertDefaults()]);
 
         // History and drafts both need a saved alert to hang off.
         const historyTab = document.querySelector('#alertResultTabs .ert-tab[data-pane="history"]');
@@ -2151,6 +2153,31 @@ maxEventLagSeconds: ${alert.max_event_lag_seconds}` : ''}`;
             this.syncEnabledLabel();
             window.AlertDrafts?.start(alertId);
         });
+    },
+
+    // Starts a new rule from the scope's defaults, set on the Policies tab. A setting
+    // with no default keeps the built-in value clearAlertEditor wrote.
+    async applyAlertDefaults() {
+        let d;
+        try {
+            const res = await fetch('/api/v1/alert-defaults', { credentials: 'include' });
+            const payload = await res.json();
+            if (!res.ok || !payload.success) return;
+            d = payload.data || {};
+        } catch (e) {
+            return;
+        }
+        if (this._prefillTarget !== 'create') return;
+
+        const set = (id, v) => {
+            const el = document.getElementById(id);
+            if (el && v !== undefined && v !== null) el.value = v;
+        };
+        if (d.severity) this.setSeverity(d.severity);
+        set('editorThrottleTime', d.throttle_time_seconds);
+        set('editorThrottleField', d.throttle_field);
+        set('editorMaxEventLag', d.max_event_lag_seconds);
+        this.syncEventLagLabel();
     },
 
     // Seeds a new rule from somewhere that already knows what it should detect, such
@@ -2441,7 +2468,7 @@ maxEventLagSeconds: ${alert.max_event_lag_seconds}` : ''}`;
             return;
         }
 
-        const query = this.stripComments(rawQuery);
+        const query = Utils.bqlStripComments(rawQuery).trim();
         if (!query) {
             resultsDiv.innerHTML = this.emptyResultsHtml();
             if (countDiv) countDiv.textContent = '';
@@ -2762,15 +2789,6 @@ maxEventLagSeconds: ${alert.max_event_lag_seconds}` : ''}`;
             start.value = TZ.formatInput(now - 24 * 60 * 60 * 1000);
             end.value = TZ.formatInput(now);
         }
-    },
-
-    // Strip comment lines (lines starting with //) from query
-    stripComments(query) {
-        return query
-            .split('\n')
-            .filter(line => !line.trim().startsWith('//'))
-            .join('\n')
-            .trim();
     },
 
     setupAlertPagination() {

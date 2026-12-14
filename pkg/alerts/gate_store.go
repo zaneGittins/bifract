@@ -82,6 +82,13 @@ func (m *Manager) SubmitChangeRequest(ctx context.Context, crID, fractalID, pris
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
+	if crID == "" && in.Kind == ChangeCreate && in.sent != nil {
+		d, err := m.AlertDefaultsFor(ctx, fractalID, prismID)
+		if err != nil {
+			return nil, err
+		}
+		d.fillContent(in.Content, *in.sent)
+	}
 
 	// The alert must live in the scope the proposal is being opened in. Without this
 	// an analyst could propose against another fractal's alert, have their own

@@ -41,6 +41,8 @@ The editor sets the type from the query: an aggregation switches it to Compound.
 | References | Links for context, e.g. MITRE ATT&CK pages. |
 | Description | What the alert detects and what to do. Included in webhook payloads. |
 
+Severity, Throttle and Late logs start from the scope's [defaults for new alerts](#defaults-for-new-alerts).
+
 ## Create an action
 
 1. In **Alerts**, open the **Actions** tab.
@@ -115,6 +117,25 @@ Alerts evaluate on arrival time, so a source that reconnects and flushes a week-
 - Dropped rows are not recorded anywhere.
 - Restored archive data is never evaluated by alerts, so you do not need this setting for restores.
 - The editor's **Tests** tab ignores it, since test events are old by nature.
+
+## Defaults for new alerts
+
+Fractal and prism admins set what a new alert starts with under **Alerts > Policies > Defaults for new alerts**. A prism keeps its own defaults and does not inherit its fractals'. A blank control is unset and the built-in value applies.
+
+| Default | Built-in value |
+|---------|----------------|
+| Severity | Medium |
+| Suppress repeats for | Off |
+| Throttle per field | None (the whole alert shares one window) |
+| Ignore late logs | Off |
+
+- The editor prefills a new alert with them, and the author can change any value before saving.
+- A new alert created another way takes a default for each setting it leaves out: the API, YAML and Sigma import, bundles, the MCP server and [models](../features/models.md). A value it sends, `0` included, is kept. Throttle counts as one setting, so sending either the window or the field skips both defaults.
+- A Sigma rule without a `level` takes the default severity. An alert YAML file without `maxEventLagSeconds` takes the default late-logs value.
+- A proposal of a new alert records the defaults when it is submitted, so reviewers approve the values that will be written.
+- Existing alerts, feed alerts and an import that replaces an alert of the same name are never changed.
+
+Over the API, `GET /api/v1/alert-defaults` reads them and `PUT /api/v1/alert-defaults` replaces them, for example `{"max_event_lag_seconds": 600, "severity": "low"}`.
 
 ## Fields sent to actions
 

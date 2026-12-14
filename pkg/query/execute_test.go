@@ -54,6 +54,17 @@ func TestExecuteBQLLengthIgnoresComments(t *testing.T) {
 	}
 }
 
+// A comment's apostrophe must not read as a quote that hides later @variables.
+func TestPrepareTextBlanksCommentsAfterVariables(t *testing.T) {
+	got, err := prepareText("user=@u // don't\n| host=@h", map[string]string{"u": "a", "h": "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "user=a         \n| host=b"; got != want {
+		t.Fatalf("prepareText = %q, want %q", got, want)
+	}
+}
+
 func TestExecuteBQLEmptyPrism(t *testing.T) {
 	res, err := newTestQueryHandler(1000).ExecuteBQL(context.Background(), "level=error | groupby(host)", ExecuteScope{PrismID: "p1"})
 	if err != nil {

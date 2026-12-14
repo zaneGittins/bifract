@@ -118,7 +118,8 @@ const Autocomplete = {
     _checkHintTrigger(textarea) {
         if (!textarea) return;
         const cursorPos = textarea.selectionStart;
-        const text = textarea.value;
+        // A ? in a comment is blanked, so it never asks for a hint.
+        const text = Utils.bqlStripComments(textarea.value);
         const charBefore = cursorPos > 0 ? text[cursorPos - 1] : '';
 
         if (charBefore === '?') {
@@ -269,8 +270,12 @@ const Autocomplete = {
     },
 
     _computeContext(textarea) {
-        const value = textarea.value;
         const cursorPos = textarea.selectionStart;
+        if (this._inComment(textarea.value, cursorPos)) {
+            return { kind: 'comment', partial: '', start: cursorPos, end: cursorPos };
+        }
+        // Read with comments blanked, so brackets and quotes in one change nothing.
+        const value = Utils.bqlStripComments(textarea.value);
         const before = value.substring(0, cursorPos);
 
         const lc = this._lookupContext(value, cursorPos);
@@ -300,6 +305,11 @@ const Autocomplete = {
         // the query, or after the ';' that closed the statement before it.
         const canStartStatement = !insideParens && /^\s*(?:(?:^|;)\s*let\s+&\w+\s*:=[^;]*;\s*)*$/.test(value.substring(0, start));
         return { kind: 'token', partial, start, end: cursorPos, insideParens, afterPipe, canStartStatement };
+    },
+
+    // Whether the caret is in a comment, where there is nothing to complete.
+    _inComment(text, pos) {
+        return Utils.bqlComments(text).some(([a, b]) => pos > a && pos <= b);
     },
 
     // ===================== lookup arguments =====================
@@ -541,12 +551,13 @@ const Autocomplete = {
     },
 
     _buildItems(ctx) {
+        if (ctx.kind === 'comment') return [];
         if (this._isLookupSlot(ctx)) return this._lookupItems(ctx);
 
         if (ctx.kind === 'binding') {
             const partial = ctx.partial.slice(1);
             const out = [];
-            for (const b of this._declaredBindings(this._acAnchor ? this._acAnchor.value : '')) {
+            for (const b of this._declaredBindings(Utils.bqlStripComments(this._acAnchor ? this._acAnchor.value : ''))) {
                 const m = this._match(b.name.slice(1), partial);
                 if (!m.ok) continue;
                 out.push({

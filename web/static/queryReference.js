@@ -86,10 +86,12 @@ const QueryReference = {
         let text = BQLLang.funcInsertText(it.fn);
         let back = BQLLang.funcCaretBack(it.fn);
         if (text.endsWith('(')) { text += ')'; back = 1; }
-        // A pipeline command after other text starts its own stage.
-        const prev = before.trimEnd();
+        // A pipeline command after other text starts its own stage, on a new line
+        // after a comment, which would otherwise swallow it.
+        const prev = Utils.bqlStripComments(before).trimEnd();
         if (!it.fn.operand && prev && !prev.endsWith('|')) text = ' | ' + text;
         else if (prev.endsWith('|') && !before.endsWith(' ')) text = ' ' + text;
+        if (Utils.bqlEndsInComment(before)) text = '\n' + text.trimStart();
         return { text, back };
     },
 

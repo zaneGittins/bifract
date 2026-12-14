@@ -46,6 +46,8 @@ var routeTable = []string{
 	"POST /api/v1/alert-changes/{id}/discard 8 auth resp analyst",
 	"POST /api/v1/alert-changes/{id}/merge 8 auth resp analyst",
 	"POST /api/v1/alert-changes/{id}/review 8 auth body resp analyst",
+	"GET /api/v1/alert-defaults 8 auth resp viewer",
+	"PUT /api/v1/alert-defaults 8 auth body resp fractal_admin",
 	"GET /api/v1/alert-drafts 8 auth resp analyst",
 	"PUT /api/v1/alert-drafts 8 auth body resp analyst",
 	"POST /api/v1/alert-drafts/from-yaml 8 auth body resp analyst",

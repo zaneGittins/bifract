@@ -1105,7 +1105,7 @@ func harvestChainCommands(pl *PipelineNode, opts QueryOptions, parentReg *FieldR
 		}
 	}
 	for i, cmd := range commands {
-		if conditionInChainStep(cmd.Name) {
+		if conditionInChainStep(cmd) {
 			continue
 		}
 		ctx.CmdIndex = i
@@ -1115,7 +1115,7 @@ func harvestChainCommands(pl *PipelineNode, opts QueryOptions, parentReg *FieldR
 	}
 	for i, cmd := range commands {
 		ctx.CmdIndex = i
-		if conditionInChainStep(cmd.Name) {
+		if conditionInChainStep(cmd) {
 			p, err := negatedCommandPredicate(cmd, ctx)
 			if err != nil {
 				return nil, nil, err

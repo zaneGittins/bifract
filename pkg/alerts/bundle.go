@@ -191,6 +191,10 @@ func alertToYAML(alert *Alert, names map[string]string) YAMLAlert {
 	if queryWindow != nil && *queryWindow == 0 {
 		queryWindow = nil
 	}
+	var lag *int
+	if alert.MaxEventLagSeconds != 0 {
+		lag = new(alert.MaxEventLagSeconds)
+	}
 	return YAMLAlert{
 		Name:                alert.Name,
 		Description:         alert.Description,
@@ -201,9 +205,9 @@ func alertToYAML(alert *Alert, names map[string]string) YAMLAlert {
 		Labels:              alert.Labels,
 		References:          alert.References,
 		Enabled:             alert.Enabled,
-		ThrottleTimeSeconds: alert.ThrottleTimeSeconds,
-		MaxEventLagSeconds:  alert.MaxEventLagSeconds,
-		ThrottleField:       alert.ThrottleField,
+		ThrottleTimeSeconds: new(alert.ThrottleTimeSeconds),
+		MaxEventLagSeconds:  lag,
+		ThrottleField:       new(alert.ThrottleField),
 		WindowDuration:      window,
 		ScheduleCron:        cron,
 		QueryWindowSeconds:  queryWindow,

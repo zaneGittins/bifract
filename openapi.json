@@ -2434,6 +2434,156 @@
         "x-bifract-access": "analyst"
       }
     },
+    "/api/v1/alert-defaults": {
+      "get": {
+        "operationId": "get_api_v1_alert_defaults",
+        "summary": "Read the settings new alerts in the scope take when they leave them unset.",
+        "description": "Requires the viewer role on the fractal or prism in scope.",
+        "tags": [
+          "alert-defaults"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/alerts.AlertDefaults"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.Response_interface{}"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.Response_interface{}"
+                }
+              }
+            }
+          }
+        },
+        "x-bifract-access": "viewer"
+      },
+      "put": {
+        "operationId": "put_api_v1_alert_defaults",
+        "summary": "Replace the scope's defaults for new alerts.",
+        "description": "Requires the admin role on the fractal or prism in scope.",
+        "tags": [
+          "alert-defaults"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/alerts.AlertDefaults"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/alerts.AlertDefaults"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.Response_interface{}"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.Response_interface{}"
+                }
+              }
+            }
+          }
+        },
+        "x-bifract-access": "fractal_admin"
+      }
+    },
     "/api/v1/alert-drafts": {
       "get": {
         "operationId": "get_api_v1_alert_drafts",
@@ -32877,11 +33027,32 @@
           "labels",
           "references",
           "severity",
-          "enabled",
-          "throttle_time_seconds",
-          "throttle_field",
-          "max_event_lag_seconds"
+          "enabled"
         ]
+      },
+      "alerts.AlertDefaults": {
+        "type": "object",
+        "properties": {
+          "max_event_lag_seconds": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "informational"
+            ]
+          },
+          "throttle_field": {
+            "type": "string"
+          },
+          "throttle_time_seconds": {
+            "type": "integer"
+          }
+        }
       },
       "alerts.AlertTest": {
         "type": "object",
@@ -33021,10 +33192,7 @@
           "labels",
           "references",
           "severity",
-          "enabled",
-          "throttle_time_seconds",
-          "throttle_field",
-          "max_event_lag_seconds"
+          "enabled"
         ]
       },
       "alerts.AttackCoverage": {

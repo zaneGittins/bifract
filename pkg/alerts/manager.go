@@ -75,9 +75,9 @@ type YAMLAlert struct {
 	Labels              []string `yaml:"labels"`
 	References          []string `yaml:"references,omitempty"`
 	Enabled             bool     `yaml:"enabled"`
-	ThrottleTimeSeconds int      `yaml:"throttleTimeSeconds"`
-	ThrottleField       string   `yaml:"throttleField"`
-	MaxEventLagSeconds  int      `yaml:"maxEventLagSeconds,omitempty"`
+	ThrottleTimeSeconds *int     `yaml:"throttleTimeSeconds"`
+	ThrottleField       *string  `yaml:"throttleField"`
+	MaxEventLagSeconds  *int     `yaml:"maxEventLagSeconds,omitempty"`
 	WindowDuration      *int     `yaml:"windowDuration,omitempty"`
 	ScheduleCron        *string  `yaml:"scheduleCron,omitempty"`
 	QueryWindowSeconds  *int     `yaml:"queryWindowSeconds,omitempty"`
@@ -97,12 +97,14 @@ type AlertCreateRequest struct {
 	References          []string  `json:"references"`
 	Severity            Severity  `json:"severity"`
 	Enabled             bool      `json:"enabled"`
-	ThrottleTimeSeconds int       `json:"throttle_time_seconds"`
-	ThrottleField       string    `json:"throttle_field"`
-	MaxEventLagSeconds  int       `json:"max_event_lag_seconds"`
-	WindowDuration      *int      `json:"window_duration,omitempty"`
-	ScheduleCron        *string   `json:"schedule_cron,omitempty"`
-	QueryWindowSeconds  *int      `json:"query_window_seconds,omitempty"`
+	// Nil throttle and lag settings are unset: a create takes the scope's defaults
+	// for them, and an update reads them as zero.
+	ThrottleTimeSeconds *int    `json:"throttle_time_seconds,omitempty"`
+	ThrottleField       *string `json:"throttle_field,omitempty"`
+	MaxEventLagSeconds  *int    `json:"max_event_lag_seconds,omitempty"`
+	WindowDuration      *int    `json:"window_duration,omitempty"`
+	ScheduleCron        *string `json:"schedule_cron,omitempty"`
+	QueryWindowSeconds  *int    `json:"query_window_seconds,omitempty"`
 
 	// Tests replaces the alert's test corpus. Nil leaves it untouched, so a client
 	// that knows nothing about tests cannot wipe them with an ordinary update.
@@ -123,12 +125,14 @@ type AlertUpdateRequest struct {
 	References          []string  `json:"references"`
 	Severity            Severity  `json:"severity"`
 	Enabled             bool      `json:"enabled"`
-	ThrottleTimeSeconds int       `json:"throttle_time_seconds"`
-	ThrottleField       string    `json:"throttle_field"`
-	MaxEventLagSeconds  int       `json:"max_event_lag_seconds"`
-	WindowDuration      *int      `json:"window_duration,omitempty"`
-	ScheduleCron        *string   `json:"schedule_cron,omitempty"`
-	QueryWindowSeconds  *int      `json:"query_window_seconds,omitempty"`
+	// Nil throttle and lag settings are unset: a create takes the scope's defaults
+	// for them, and an update reads them as zero.
+	ThrottleTimeSeconds *int    `json:"throttle_time_seconds,omitempty"`
+	ThrottleField       *string `json:"throttle_field,omitempty"`
+	MaxEventLagSeconds  *int    `json:"max_event_lag_seconds,omitempty"`
+	WindowDuration      *int    `json:"window_duration,omitempty"`
+	ScheduleCron        *string `json:"schedule_cron,omitempty"`
+	QueryWindowSeconds  *int    `json:"query_window_seconds,omitempty"`
 
 	// Tests replaces the alert's test corpus. Nil leaves it untouched, so a client
 	// that knows nothing about tests cannot wipe them with an ordinary update.
@@ -256,6 +260,13 @@ func (m *Manager) resolveYAMLImport(ctx context.Context, yamlContent, fractalID,
 	if err != nil {
 		return yamlImport{}, err
 	}
+	// Applied here as well as on create, so a proposal or draft of a new alert shows
+	// the definition that will actually be written.
+	if existingID == "" {
+		if err := m.applyAlertDefaults(ctx, &req, fractalID, prismID); err != nil {
+			return yamlImport{}, err
+		}
+	}
 	return yamlImport{Request: req, ExistingID: existingID}, nil
 }
 
@@ -329,11 +340,19 @@ func sigmaImportRequest(yamlContent string, fieldMapper func(string) string) (Al
 		Description: sigmaDescription(rule),
 		QueryString: queryString,
 		AlertType:   "event",
-		Severity:    SeverityFromLevel(rule.Level),
+		Severity:    sigmaSeverity(rule.Level),
 		Labels:      sigma.BuildLabels(rule),
 		References:  rule.References,
 		Enabled:     false,
 	}, nil
+}
+
+// sigmaSeverity leaves a rule with no level unset, so the scope's default applies.
+func sigmaSeverity(level string) Severity {
+	if strings.TrimSpace(level) == "" {
+		return ""
+	}
+	return SeverityFromLevel(level)
 }
 
 // sigmaDescription folds the Sigma metadata that has no alert field of its own into the
@@ -418,6 +437,14 @@ func (p yamlImport) changeInput() ChangeRequestInput {
 	return in
 }
 
+// validateThrottleTime rejects a negative throttle window. Zero is off.
+func validateThrottleTime(seconds int) error {
+	if seconds < 0 {
+		return fmt.Errorf("%w: throttle time cannot be negative", ErrInvalidAlert)
+	}
+	return nil
+}
+
 // validateMaxEventLag rejects a negative lag. Zero is off; any positive value is a
 // real threshold, so there is no upper bound to enforce.
 func validateMaxEventLag(seconds int) error {
@@ -456,6 +483,9 @@ func validateDefinition(c RevisionContent) (*parser.PipelineNode, error) {
 		return nil, err
 	}
 	if err := validateSeverity(c.Severity); err != nil {
+		return nil, err
+	}
+	if err := validateThrottleTime(c.ThrottleTimeSeconds); err != nil {
 		return nil, err
 	}
 	if err := validateThrottleField(c.ThrottleField); err != nil {
@@ -540,9 +570,17 @@ func httpReferences(refs []string) []string {
 }
 
 // CreateAlert creates a new alert scoped to either a fractal or a prism (pass one, leave other empty).
+//
+// Settings the request leaves unset take the scope's alert defaults, so every path
+// that creates an alert shares one source for them.
 func (m *Manager) CreateAlert(ctx context.Context, req AlertCreateRequest, createdBy string, fractalID, prismID string) (*Alert, error) {
 	parsedQuery, err := validateDefinition(revisionContentFromRequest(AlertUpdateRequest(req), string(req.AlertType), string(req.Severity)))
 	if err != nil {
+		return nil, err
+	}
+	// After validation, so a malformed request is refused without a query. Defaults
+	// were held to the same rules when they were saved.
+	if err := m.applyAlertDefaults(ctx, (*AlertUpdateRequest)(&req), fractalID, prismID); err != nil {
 		return nil, err
 	}
 
@@ -611,7 +649,7 @@ func (m *Manager) CreateAlert(ctx context.Context, req AlertCreateRequest, creat
 	`
 	err = tx.QueryRow(ctx, query,
 		req.Name, req.Description, req.QueryString, alertType, req.Enabled,
-		req.ThrottleTimeSeconds, req.ThrottleField, req.MaxEventLagSeconds, pq.Array(req.Labels), pq.Array(req.References), severity, storage.NullableUser(createdBy), fractalIDPtr, prismIDPtr, req.WindowDuration,
+		deref(req.ThrottleTimeSeconds), deref(req.ThrottleField), deref(req.MaxEventLagSeconds), pq.Array(req.Labels), pq.Array(req.References), severity, storage.NullableUser(createdBy), fractalIDPtr, prismIDPtr, req.WindowDuration,
 		req.ScheduleCron, req.QueryWindowSeconds,
 	).Scan(&alertID)
 	if err != nil {
@@ -795,9 +833,9 @@ func (m *Manager) UpdateAlert(ctx context.Context, alertID string, req AlertUpda
 	`
 	result, err := tx.Exec(ctx, query,
 		alertID, req.Name, req.Description, req.QueryString, req.Enabled,
-		req.ThrottleTimeSeconds, req.ThrottleField, pq.Array(req.Labels),
+		deref(req.ThrottleTimeSeconds), deref(req.ThrottleField), pq.Array(req.Labels),
 		pq.Array(req.References), updateSeverity, storage.NullableUser(username), updateType, req.WindowDuration,
-		req.ScheduleCron, req.QueryWindowSeconds, req.MaxEventLagSeconds,
+		req.ScheduleCron, req.QueryWindowSeconds, deref(req.MaxEventLagSeconds),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update alert: %w", err)
@@ -2552,9 +2590,9 @@ func (m *Manager) DuplicateAlert(ctx context.Context, alertID, createdBy string)
 		Labels:              source.Labels,
 		References:          source.References,
 		Enabled:             false,
-		ThrottleTimeSeconds: source.ThrottleTimeSeconds,
-		MaxEventLagSeconds:  source.MaxEventLagSeconds,
-		ThrottleField:       source.ThrottleField,
+		ThrottleTimeSeconds: new(source.ThrottleTimeSeconds),
+		MaxEventLagSeconds:  new(source.MaxEventLagSeconds),
+		ThrottleField:       new(source.ThrottleField),
 		WindowDuration:      source.WindowDuration,
 		ScheduleCron:        source.ScheduleCron,
 		QueryWindowSeconds:  source.QueryWindowSeconds,

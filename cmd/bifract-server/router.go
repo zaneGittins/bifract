@@ -1772,6 +1772,23 @@ func buildRouter(d routerDeps) (*chi.Mux, *api.Registry) {
 				})
 				r.Register(api.Route{
 					Method:   http.MethodGet,
+					Path:     "/alert-defaults",
+					Access:   api.AccessViewer,
+					Response: api.Response[alerts.AlertDefaults]{},
+					Summary:  "Read the settings new alerts in the scope take when they leave them unset.",
+					Handler:  d.alertHandler.HandleGetAlertDefaults,
+				})
+				r.Register(api.Route{
+					Method:   http.MethodPut,
+					Path:     "/alert-defaults",
+					Access:   api.AccessFractalAdmin,
+					Request:  alerts.AlertDefaults{},
+					Response: api.Response[alerts.AlertDefaults]{},
+					Summary:  "Replace the scope's defaults for new alerts.",
+					Handler:  d.alertHandler.HandleSaveAlertDefaults,
+				})
+				r.Register(api.Route{
+					Method:   http.MethodGet,
 					Path:     "/alert-policies/compliance",
 					Access:   api.AccessViewer,
 					Response: api.Response[[]alerts.ComplianceRow]{},

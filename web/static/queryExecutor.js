@@ -68,9 +68,7 @@ const QueryExecutor = {
     syncSearchVariables() {
         if (!this.varManager) return;
         const qi = document.getElementById('queryInput');
-        // Detect against the executed text (comments stripped), so a @var that
-        // only appears in a // comment line never becomes a phantom pill.
-        this.varManager.syncFromText(this.stripComments(qi ? qi.value : ''));
+        this.varManager.syncFromText(qi ? qi.value : '');
         this._applyPendingUrlVars();
     },
 
@@ -152,15 +150,6 @@ const QueryExecutor = {
             elements[key] = document.getElementById(id);
         }
         return elements;
-    },
-
-    // Strip comment lines (lines starting with //) from query
-    stripComments(query) {
-        return query
-            .split('\n')
-            .filter(line => !line.trim().startsWith('//'))
-            .join('\n')
-            .trim();
     },
 
     // Load recent logs sample for initial fractal exploration.
@@ -302,7 +291,7 @@ const QueryExecutor = {
 
         // An empty main search matches everything in the selected range.
         const rawValue = liveRerun ? liveRerunQuery : elements.queryInput.value;
-        const stripped = this.stripComments(rawValue.trim());
+        const stripped = Utils.bqlStripComments(rawValue).trim();
         const query = stripped || (config ? '' : '*');
         if (!query) return;
         // Sent verbatim: the server blanks comments in place, so error offsets match the editor.
@@ -2777,7 +2766,7 @@ const QueryExecutor = {
         if (!qi || !tags || !tags.length) return;
 
         const field = (this.chartConfig && this.chartConfig.tagField) || 'norm_log';
-        const cur = this.currentQuery || qi.value || '';
+        const cur = this.currentQuery || Utils.bqlStripComments(qi.value);
         // Everything from mitre() onward operates on aggregated tag rows, so the
         // drill keeps only the event-level part of the query in front of it.
         const cut = cur.search(/\|\s*(?:mitre|attack)\s*\(/i);
@@ -5711,7 +5700,7 @@ const QueryExecutor = {
     _pgAnalyzeFrom(guid) {
         const qi = document.getElementById('queryInput');
         if (!qi) return;
-        const cur = this.currentQuery || qi.value || '';
+        const cur = this.currentQuery || Utils.bqlStripComments(qi.value);
         // Escape for a BQL double-quoted string, and use a function replacement so a "$" in the
         // guid is not treated as a String.replace token (guids are braced hex, but be bulletproof).
         const q = Utils.bqlEscape(guid);

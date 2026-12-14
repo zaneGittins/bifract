@@ -82,13 +82,13 @@ class VariableManager {
     }
 
     // detectNames returns the distinct @names referenced in text (a string or an
-    // array of strings), in first-seen order.
+    // array of strings), in first-seen order. A @name in a comment is not one.
     static detectNames(text) {
         const texts = Array.isArray(text) ? text : [text];
         const seen = new Set();
         const names = [];
         for (const t of texts) {
-            VariableManager._scan(t || '', (name) => {
+            VariableManager._scan(Utils.bqlStripComments(t), (name) => {
                 if (!seen.has(name)) { seen.add(name); names.push(name); }
             });
         }

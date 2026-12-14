@@ -1,6 +1,9 @@
 package parser
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestParseErrorPositions verifies that parse/lex errors carry the rune span of
 // the offending text so editors can underline it. Offsets are code-point (rune)
@@ -84,9 +87,11 @@ func TestStripComments(t *testing.T) {
 		{"// a\r\n*", "    \r\n*", 4},
 		{"// a\r*", "    \r*", 4},
 		{"// é\n*", "    \n*", 4},
-		{"* | head(5) // mid-line", "* | head(5) // mid-line", 0},
+		{"* | head(5) // mid-line", "* | head(5)            ", 11},
 		{`message="a // b"`, `message="a // b"`, 0},
 		{"// only", "       ", 7},
+		{"a=b //c é\n*", "a=b      \n*", 5},
+		{"user=@u // don't\n| host=@h", "user=@u         \n| host=@h", 8},
 	}
 	for _, c := range cases {
 		got, blanked := StripComments(c.in)
@@ -110,12 +115,12 @@ func mustStrip(q string) string {
 	return s
 }
 
-// TestMidLineSlashes verifies a // that does not start a line is an error
+// TestMidLineSlashes verifies a // touching the text before it is an error
 // rather than an empty regex that silently matches everything.
 func TestMidLineSlashes(t *testing.T) {
-	for _, q := range []string{"* | // groupby(host)", "user=// x", "* | head(5) // note"} {
-		if _, err := ParseQuery(q); err == nil {
-			t.Fatalf("%q: expected an error", q)
+	for _, q := range []string{"user=// x", "*|//c", "path=//server/share", "* | head(5)// note", "a=b// c"} {
+		if _, err := ParseQuery(q); err == nil || !strings.Contains(err.Error(), "space before") {
+			t.Fatalf("%q: error = %v, want one asking for a space before the comment", q, err)
 		}
 	}
 	if _, err := ParseQuery("image=/powershell/i | x := bytes / 1e6"); err != nil {

@@ -152,20 +152,38 @@ const SyntaxHighlight = {
     // naturally excluded.
     _bracketSegments(text) {
         const lines = text.split('\n');
+        const cuts = this._commentCuts(text, lines);
         let off = 0;
         const out = [];
-        for (const line of lines) {
-            if (line.trim() && !/^\s*\/\//.test(line)) {
+        lines.forEach((line, n) => {
+            if (line.trim()) {
                 let p = 0;
-                for (const seg of this.highlightLine(line)) {
+                for (const seg of this.highlightLine(line, cuts[n])) {
                     const len = [...seg.t].length;
                     if (seg.c === 'hl-bracket' && len === 1) out.push({ pos: off + p, ch: seg.t });
                     p += len;
                 }
             }
             off += [...line].length + 1; // +1 for the stripped '\n'
-        }
+        });
         return out;
+    },
+
+    // _commentCuts gives, for each of text's lines, the offset in it where a comment
+    // starts, or -1. Comments are found in the whole text, so a line inside a
+    // multi-line string is never read as one.
+    _commentCuts(text, lines) {
+        const cuts = lines.map(() => -1);
+        const spans = Utils.bqlComments(text);
+        let n = 0, lineStart = 0;
+        for (const [start] of spans) {
+            while (n < lines.length - 1 && start > lineStart + lines[n].length) {
+                lineStart += lines[n].length + 1;
+                n++;
+            }
+            if (cuts[n] < 0) cuts[n] = start - lineStart;
+        }
+        return cuts;
     },
 
     // _pairMap builds a bidirectional index->index map of matched brackets via a
@@ -284,8 +302,9 @@ const SyntaxHighlight = {
         // Track the code-point offset of each line start so a global error span
         // (rune offsets from the backend) can be mapped to line-local offsets.
         let cpOffset = 0;
+        const cuts = this._commentCuts(text, lines);
 
-        return lines.map(line => {
+        return lines.map((line, n) => {
             const lineLen = [...line].length;
             const lineStart = cpOffset;
             const lineEnd = cpOffset + lineLen;
@@ -301,13 +320,7 @@ const SyntaxHighlight = {
             // Blank/whitespace-only lines have no glyphs to underline.
             if (!line.trim()) return this.escapeHtml(line);
 
-            // Check for comments first
-            if (/^\s*\/\//.test(line)) {
-                return this.renderSegments([{ t: line, c: 'hl-comment' }], local, matchSet);
-            }
-
-            // Process the line character by character to avoid HTML corruption
-            return this.renderSegments(this.highlightLine(line), local, matchSet);
+            return this.renderSegments(this.highlightLine(line, cuts[n]), local, matchSet);
         }).join('\n');
     },
 
@@ -384,8 +397,15 @@ const SyntaxHighlight = {
     // highlightLine tokenizes a single line into an array of {t, c} segments,
     // where t is the raw (unescaped) source text and c is the highlight class.
     // The concatenation of all segment texts equals the input line, so a caller
-    // can map source offsets onto segments (see renderSegments).
-    highlightLine(line) {
+    // can map source offsets onto segments (see renderSegments). cut is where a
+    // comment starts in the line (-1 for none); left out, the line is read alone.
+    highlightLine(line, cut) {
+        if (cut === undefined) cut = (Utils.bqlComments(line)[0] || [-1])[0];
+        if (cut < 0) return this._highlightCode(line);
+        return [...this._highlightCode(line.slice(0, cut)), { t: line.slice(cut), c: 'hl-comment' }];
+    },
+
+    _highlightCode(line) {
         const result = [];
         let i = 0;
 
@@ -408,12 +428,6 @@ const SyntaxHighlight = {
                     i += stringMatch[0].length;
                     matched = true;
                 }
-            }
-            // Line comments: // only when it starts the line, as the server reads them
-            else if (line[i] === '/' && line[i + 1] === '/' && !line.slice(0, i).trim()) {
-                result.push({ t: line.substring(i), c: 'hl-comment' });
-                i = line.length;
-                matched = true;
             }
             // Check for regex patterns /pattern/flags
             else if (line[i] === '/') {

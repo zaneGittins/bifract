@@ -117,7 +117,7 @@ func TestCreateAndUpdateRejectBeforeTouchingTheDatabase(t *testing.T) {
 		{Name: "n", QueryString: `a=1`, AlertType: "compound"},
 		{Name: "n", QueryString: `a=1`, AlertType: "scheduled", ScheduleCron: strPtr("@daily")},
 		{Name: "n", QueryString: `a=(`},
-		{Name: "n", QueryString: `a=1`, ThrottleField: "a b"},
+		{Name: "n", QueryString: `a=1`, ThrottleField: new("a b")},
 	}
 	for _, req := range bad {
 		if _, err := m.CreateAlert(ctx, AlertCreateRequest(req), "u", "f1", ""); err == nil {

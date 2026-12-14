@@ -16,14 +16,16 @@ const AlertPolicyAdmin = {
         view.innerHTML = '<div class="loading">Loading policies...</div>';
 
         try {
-            const [catalog, policies, gate] = await Promise.all([
+            const [catalog, policies, gate, defaults] = await Promise.all([
                 this.fetchJSON('/api/v1/alert-policies/catalog'),
                 this.fetchJSON('/api/v1/alert-policies'),
-                this.fetchJSON('/api/v1/alert-gate').catch(() => null)
+                this.fetchJSON('/api/v1/alert-gate').catch(() => null),
+                this.fetchJSON('/api/v1/alert-defaults').catch(() => null)
             ]);
             this._catalog = catalog;
             this._policies = policies || [];
             this._gate = gate || { enabled: false, min_approvals: 1, allow_self_approval: true };
+            this._defaults = defaults || {};
             this._compliance = null;
             this._dirty = false;
         } catch (e) {
@@ -61,6 +63,11 @@ const AlertPolicyAdmin = {
                     <section class="sp-section">
                         <header class="sp-section-head"><h3>Review</h3></header>
                         ${this.renderGate()}
+                    </section>
+
+                    <section class="sp-section">
+                        <header class="sp-section-head"><h3>Defaults for new alerts</h3></header>
+                        ${this.renderDefaults()}
                     </section>
 
                     <section class="sp-section">
@@ -121,6 +128,92 @@ const AlertPolicyAdmin = {
                 </div>` : ''}
             </div>
         `;
+    },
+
+    // What a new alert starts with when its author does not choose. A blank control is
+    // unset, so the built-in value applies. Existing alerts never change.
+    renderDefaults() {
+        const d = this._defaults || {};
+        const value = (key) => Utils.escapeAttr(String(d[key] ?? ''));
+        const seconds = (key, placeholder) => `
+            <div class="quota-input-group">
+                <input type="text" inputmode="numeric" pattern="[0-9]*" class="setting-input" placeholder="${placeholder}"
+                       data-default="${key}" value="${value(key)}"
+                       onchange="AlertPolicyAdmin.updateDefault('${key}', this.value)" />
+                <span class="quota-unit">s</span>
+            </div>`;
+        const levels = ['critical', 'high', 'medium', 'low', 'informational'];
+        const label = (v) => v.charAt(0).toUpperCase() + v.slice(1);
+        return `
+            <div class="sp-card">
+                <div class="sp-row">
+                    <div class="sp-row-info">
+                        <span class="sp-row-label">Severity</span>
+                        <p class="sp-row-desc">Where a new alert starts on the severity scale.</p>
+                    </div>
+                    <div class="sp-row-control">
+                        <select class="setting-select" data-default="severity" onchange="AlertPolicyAdmin.updateDefault('severity', this.value)">
+                            <option value="">Medium (built-in)</option>
+                            ${levels.map(v => `<option value="${v}"${d.severity === v ? ' selected' : ''}>${label(v)}</option>`).join('')}
+                        </select>
+                    </div>
+                </div>
+                <div class="sp-row">
+                    <div class="sp-row-info">
+                        <span class="sp-row-label">Suppress repeats for</span>
+                        <p class="sp-row-desc">Throttle window after a firing. Blank or 0 is off.</p>
+                    </div>
+                    <div class="sp-row-control">${seconds('throttle_time_seconds', 'Off')}</div>
+                </div>
+                <div class="sp-row">
+                    <div class="sp-row-info">
+                        <span class="sp-row-label">Throttle per field</span>
+                        <p class="sp-row-desc">Suppress per value of this field, such as <code>host</code>, rather than for the whole alert.</p>
+                    </div>
+                    <div class="sp-row-control">
+                        <input type="text" class="setting-input" placeholder="Whole alert" data-default="throttle_field" value="${value('throttle_field')}"
+                               onchange="AlertPolicyAdmin.updateDefault('throttle_field', this.value)" />
+                    </div>
+                </div>
+                <div class="sp-row">
+                    <div class="sp-row-info">
+                        <span class="sp-row-label">Ignore late logs</span>
+                        <p class="sp-row-desc">Skip a match whose event time trails its arrival by more than this, such as a backlog flushed by a source that reconnected. Blank or 0 is off.</p>
+                    </div>
+                    <div class="sp-row-control">${seconds('max_event_lag_seconds', 'Off')}</div>
+                </div>
+            </div>
+        `;
+    },
+
+    async updateDefault(key, raw) {
+        const next = { ...this._defaults };
+        const text = String(raw ?? '').trim();
+        if (text === '') {
+            delete next[key];
+        } else if (key === 'throttle_time_seconds' || key === 'max_event_lag_seconds') {
+            const n = Number(text);
+            if (!Number.isInteger(n) || n < 0) {
+                Toast.error('Enter whole seconds', 'Use 0 or more, or leave it blank for the built-in default.');
+                this.render();
+                return;
+            }
+            next[key] = n;
+        } else {
+            next[key] = text;
+        }
+
+        try {
+            this._defaults = await this.fetchJSON('/api/v1/alert-defaults', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(next)
+            }) || {};
+            Toast.success('Defaults saved', 'New alerts start with them.');
+        } catch (e) {
+            Toast.error('Could not save defaults', e.message);
+        }
+        this.render();
     },
 
     async updateGate(key, value) {
