@@ -2799,8 +2799,9 @@ func buildRouter(d routerDeps) (*chi.Mux, *api.Registry) {
 				Method:   http.MethodPost,
 				Path:     "/dictionaries/{id}/columns/{name}/key",
 				Access:   api.AccessAnalyst,
+				Request:  dictionaries.ColumnKeyRequest{},
 				Response: api.Response[*dictionaries.Dictionary]{},
-				Summary:  "Make a column part of the dictionary's key.",
+				Summary:  "Make a column a lookup key, or change how it matches.",
 				Handler:  d.dictionaryHandler.HandleSetColumnKey,
 			})
 			r.Register(api.Route{

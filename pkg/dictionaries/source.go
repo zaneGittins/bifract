@@ -202,10 +202,12 @@ type sourceFile struct {
 	format  string
 	columns []DictionaryColumn
 	// field maps each dictionary column to the file column it is read from.
-	field   map[string]string
-	rows    int
-	skipped int
-	sample  string
+	field map[string]string
+	// regexCols are the list's regex key columns, whose values must compile.
+	regexCols []string
+	rows      int
+	skipped   int
+	sample    string
 }
 
 // parseSource reads a body once through to check it before anything is
@@ -382,11 +384,21 @@ func (f *sourceFile) scan(yield func(record map[string]string, key string) error
 				continue
 			}
 			if err := yield(record, key); err != nil {
+				var s skipRecord
+				if errors.As(err, &s) {
+					skip(string(s))
+					continue
+				}
 				return err
 			}
 		}
 	}
 }
+
+// skipRecord is returned by a scan's yield to skip the record, giving the reason.
+type skipRecord string
+
+func (s skipRecord) Error() string { return string(s) }
 
 // each yields every row the file holds, in file order.
 func (f *sourceFile) each(emit func(DictionaryRow) error) error {
@@ -397,6 +409,11 @@ func (f *sourceFile) each(emit func(DictionaryRow) error) error {
 			fields[c.Name] = record[f.field[c.Name]]
 		}
 		fields[keyCol] = key
+		for _, c := range f.regexCols {
+			if err := ValidateRegexKeyValue(fields[c]); err != nil {
+				return skipRecord(fmt.Sprintf("column %q is a regex key: %s", c, err))
+			}
+		}
 		return emit(DictionaryRow{Key: key, Fields: fields})
 	})
 }
@@ -708,6 +725,7 @@ func (m *Manager) replaceRows(ctx context.Context, dict *Dictionary, file *sourc
 		return err
 	}
 	threshold := maxSeq + 1
+	file.regexCols = regexKeyColumns(dict.Kind, dict.KeyColumn, dict.Columns)
 	b := newRowBatcher(threshold-1, csvImportBatchSize, func(rows []DictionaryRow, seqs []uint64) error {
 		return m.batchInsertRows(ctx, dict, rows, seqs)
 	})
@@ -748,19 +766,20 @@ func (m *Manager) applySourceSchema(ctx context.Context, dict *Dictionary, cols 
 		return m.GetDictionary(ctx, dict.ID)
 	}
 	if dict.KeyColumn != key {
-		var lookupKeys []string
+		var lookupKeys []DictionaryColumn
 		for _, c := range dict.Columns {
 			if c.IsKey && c.Name != key && slices.Contains(names, c.Name) {
-				lookupKeys = append(lookupKeys, c.Name)
+				lookupKeys = append(lookupKeys, c)
 			}
 		}
 		if err := m.rebuildDictionarySchema(ctx, dict, key, names); err != nil {
 			return nil, err
 		}
 		// A rebuild starts every column plain. Columns still there keep the lookup
-		// key they had, or match(column=...) on them would stop resolving.
-		for _, name := range lookupKeys {
-			if _, err := m.SetColumnKey(ctx, dict.ID, name); err != nil {
+		// key they had, and how it matches, or match(column=...) on them would stop
+		// resolving.
+		for _, c := range lookupKeys {
+			if _, err := m.SetColumnKey(ctx, dict.ID, c.Name, c.KeyMatch); err != nil {
 				return nil, err
 			}
 		}

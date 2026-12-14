@@ -185,7 +185,7 @@ var routeTable = []string{
 	"POST /api/v1/dictionaries/{id}/columns 8 auth body resp analyst",
 	"DELETE /api/v1/dictionaries/{id}/columns/{name} 8 auth resp analyst",
 	"DELETE /api/v1/dictionaries/{id}/columns/{name}/key 8 auth resp analyst",
-	"POST /api/v1/dictionaries/{id}/columns/{name}/key 8 auth resp analyst",
+	"POST /api/v1/dictionaries/{id}/columns/{name}/key 8 auth body resp analyst",
 	"DELETE /api/v1/dictionaries/{id}/data 8 auth resp analyst",
 	"GET /api/v1/dictionaries/{id}/data 8 auth resp viewer",
 	"POST /api/v1/dictionaries/{id}/data 8 auth body resp analyst",

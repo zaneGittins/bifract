@@ -35,7 +35,7 @@ func TestUpsertRowsKeepsEditorOrder(t *testing.T) {
 			w = newClusterWorld(t)
 		}
 		d := mustCreate(t, w, CreateOptions{Name: "hosts", Columns: cols("host", "owner")})
-		if _, err := w.m.SetColumnKey(ctx, d.ID, "owner"); err != nil {
+		if _, err := w.m.SetColumnKey(ctx, d.ID, "owner", ""); err != nil {
 			t.Fatal(err)
 		}
 		// Ordinals already in the table come from an earlier session.

@@ -81,7 +81,7 @@ func TestPatternDictionaryDeclaresMarkerFirst(t *testing.T) {
 	if got := strings.Join(declaredAttrs(ddl), ","); got != PatternMatchAttr+",tool,risk" {
 		t.Errorf("declared %s, want the marker then the attributes in order", got)
 	}
-	src := m.patternSourceQuery(dict, cols)
+	src := m.patternSourceQuery(dict, dict.KeyColumn, cols)
 	keys := src[strings.Index(src, "[")+1 : strings.Index(src, "] AS keys")]
 	if got := strings.ReplaceAll(keys, "'", ""); got != PatternMatchAttr+", tool, risk" {
 		t.Errorf("source key array %s does not line up with the declaration", keys)

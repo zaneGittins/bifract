@@ -322,6 +322,12 @@ func (h *Handler) HandleRemoveColumn(w http.ResponseWriter, r *http.Request) {
 	h.respondSuccess(w, dict)
 }
 
+// ColumnKeyRequest says how a key column matches. The body is optional.
+type ColumnKeyRequest struct {
+	// Match is "exact", the default, or on a Patterns list "regex".
+	Match string `json:"match,omitempty"`
+}
+
 func (h *Handler) HandleSetColumnKey(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAnalyst(w, r) {
 		return
@@ -333,7 +339,13 @@ func (h *Handler) HandleSetColumnKey(w http.ResponseWriter, r *http.Request) {
 	id := existing.ID
 	colName := chi.URLParam(r, "name")
 
-	dict, err := h.manager.SetColumnKey(r.Context(), id, colName)
+	var req ColumnKeyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		h.respondError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	dict, err := h.manager.SetColumnKey(r.Context(), id, colName, req.Match)
 	if err != nil {
 		log.Printf("[Dictionaries] Failed to set column key on dictionary %s: %v", id, err)
 		h.respondManagerError(w, "Failed to set column key", err)

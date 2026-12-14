@@ -136,9 +136,9 @@ func TestNonPatternStrictStillUsesDictHas(t *testing.T) {
 	}
 }
 
-// Only a pattern list's own dictionary is a REGEXP_TREE. A secondary key column
-// resolves to an ordinary HASHED one, which carries no marker attribute, so
-// reading the marker there reported every row as a miss.
+// An exact key column on a pattern list resolves to an ordinary HASHED
+// dictionary, which carries no marker attribute, so reading the marker there
+// reported every row as a miss.
 func TestSecondaryKeyOnAPatternListIsNotTreatedAsAPattern(t *testing.T) {
 	opts := networkDictOpts()
 	opts.Dictionaries["tools"]["tool"] = "dict_tools_by_tool"
@@ -155,6 +155,49 @@ func TestSecondaryKeyOnAPatternListIsNotTreatedAsAPattern(t *testing.T) {
 	}
 	if !strings.Contains(result.SQL, "dictHas('bifract.dict_tools_by_tool'") {
 		t.Errorf("want an ordinary membership test, got: %s", result.SQL)
+	}
+}
+
+// A regex key column is its own REGEXP_TREE, so it is probed, screened and read
+// like the list's own key, whose column is then one of its attributes.
+func TestRegexKeyColumnIsProbedAsAPattern(t *testing.T) {
+	opts := networkDictOpts()
+	opts.Dictionaries["tools"]["tool"] = "dict_tools_by_tool"
+	opts.PatternDicts["dict_tools_by_tool"] = true
+	opts.PatternPrefilters = map[string]string{"dict_tools_by_tool": "(SELECT tools)"}
+	translate := func(q string) string {
+		t.Helper()
+		pipeline, err := ParseQuery(q)
+		if err != nil {
+			t.Fatalf("parse %s: %v", q, err)
+		}
+		res, err := TranslateToSQLWithOrder(pipeline, opts)
+		if err != nil {
+			t.Fatalf("translate %s: %v", q, err)
+		}
+		return res.SQL
+	}
+	probe := "toString(fields.`commandline`::String)"
+	guard := "multiMatchAny(" + probe + ", (SELECT tools))"
+
+	sql := translate(`* | match(dict="tools", field=commandline, column=tool, include=[pattern, tool], require=true)`)
+	row := "if(" + guard + ", dictGetOrDefault('bifract.dict_tools_by_tool', ('_match', 'pattern'), " + probe + ", ('', '')), ('', ''))"
+	for _, want := range []string{
+		"tupleElement(" + row + ", 1) = '1'",
+		"tupleElement(" + row + ", 2) AS pattern",
+		"if(tupleElement(" + row + ", 1) = '1', " + probe + ", '') AS tool",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("want %s in:\n%s", want, sql)
+		}
+	}
+	if strings.Contains(sql, "dictHas(") || strings.Contains(sql, "dict_tools_pattern") {
+		t.Errorf("a regex key reads only its own tree, by its marker: %s", sql)
+	}
+
+	cond := translate(`* | NOT match(dict="tools", field=commandline, column=tool)`)
+	if want := "(" + guard + " AND dictGetOrDefault('bifract.dict_tools_by_tool', '_match', " + probe + ", '') = '1')"; !strings.Contains(cond, want) {
+		t.Errorf("want %s in:\n%s", want, cond)
 	}
 }
 

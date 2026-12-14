@@ -1076,8 +1076,8 @@ func matchFieldRef(a Argument, registry *FieldRegistry) string {
 // dictProbe is the value a lookup is made with, in the shape the dictionary's
 // layout needs. The layout belongs to the ClickHouse object rather than to the
 // list, because a secondary key column on a network or pattern list resolves to
-// an ordinary HASHED dictionary; case-insensitivity is a property of the list,
-// which hashes every one of its objects the same way.
+// an ordinary HASHED dictionary unless it is a regex key; case-insensitivity is
+// a property of the list, which hashes every one of its objects the same way.
 func dictProbe(fieldRef, dictName, chLookupName string, isPattern bool, opts QueryOptions) string {
 	if fieldRef == "" {
 		return fieldRef

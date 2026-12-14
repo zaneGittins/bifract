@@ -62,11 +62,40 @@ func ValidateNetworkKey(key string) error {
 	return nil
 }
 
+// How a secondary key column on a pattern list matches. The list's own key
+// is always matched as an expression.
+const (
+	// KeyMatchExact builds a HASHED dictionary over the column's values.
+	KeyMatchExact = "exact"
+	// KeyMatchRegex builds a REGEXP_TREE over the column, matched like the
+	// list's own key.
+	KeyMatchRegex = "regex"
+)
+
 // DictionaryColumn describes a single column in a dictionary.
 type DictionaryColumn struct {
 	Name  string `json:"name"`
 	Type  string `json:"type"`   // "string" (only string supported for now)
 	IsKey bool   `json:"is_key"` // if true, a secondary ClickHouse DICTIONARY keyed by this column is maintained
+	// KeyMatch is KeyMatchRegex on a regex secondary key of a pattern list, and
+	// empty on every other column.
+	KeyMatch string `json:"key_match,omitempty"`
+}
+
+// regexKey reports whether c is a secondary key matched as expressions.
+func (c DictionaryColumn) regexKey(kind string) bool {
+	return c.IsKey && c.KeyMatch == KeyMatchRegex && NormalizeKind(kind) == KindPattern
+}
+
+// regexKeyColumns names a list's secondary keys matched as expressions.
+func regexKeyColumns(kind, keyColumn string, cols []DictionaryColumn) []string {
+	var out []string
+	for _, c := range cols {
+		if c.Name != keyColumn && c.regexKey(kind) {
+			out = append(out, c.Name)
+		}
+	}
+	return out
 }
 
 // Dictionary is a lookup table backed by a ClickHouse dictionary, scoped to a fractal or prism.
@@ -146,9 +175,9 @@ type Scope struct {
 	Network map[string]bool
 	// Pattern marks the OBJECTS built as a REGEXP_TREE, matched first-expression-wins.
 	Pattern map[string]bool
-	// Both are keyed by object name rather than list name: only a list's own
-	// dictionary carries its layout, while a secondary key column on the same
-	// list gets an ordinary HASHED one.
+	// Both are keyed by object name rather than list name: a list's own
+	// dictionary carries its layout, as does a regex key column on a pattern
+	// list, while every other secondary key gets an ordinary HASHED one.
 
 	// Prefilter holds, per pattern object ClickHouse has compiled for Hyperscan,
 	// SQL for an array of its expressions.
@@ -175,6 +204,18 @@ func ValidatePatternKey(key string) error {
 	}
 	if _, err := regexp.Compile(key); err != nil {
 		return fmt.Errorf("%q is not a valid regular expression: %s", key, err)
+	}
+	return nil
+}
+
+// ValidateRegexKeyValue rejects a value a regex key's REGEXP_TREE cannot
+// compile. An empty value is allowed: that row is left out of the tree.
+func ValidateRegexKeyValue(v string) error {
+	if v == "" {
+		return nil
+	}
+	if _, err := regexp.Compile(v); err != nil {
+		return fmt.Errorf("%q is not a valid regular expression: %s", v, err)
 	}
 	return nil
 }

@@ -182,7 +182,7 @@ func TestAddColumnReachesTheCompanion(t *testing.T) {
 func TestRemoveColumn(t *testing.T) {
 	w := newClusterWorld(t)
 	d := mustCreate(t, w, CreateOptions{Name: "users", Columns: cols("email", "dept", "site")})
-	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept"); err != nil {
+	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept", ""); err != nil {
 		t.Fatal(err)
 	}
 	byDept := chColDictName(d.ID, "dept")
@@ -222,11 +222,11 @@ func TestSecondaryKeys(t *testing.T) {
 	w := newWorld(t)
 	d := mustCreate(t, w, CreateOptions{Name: "nets", Kind: KindNetwork, Columns: cols("cidr", "owner")})
 	before := len(w.ch.Executed())
-	if _, err := w.m.SetColumnKey(ctx, d.ID, "cidr"); err != nil || len(w.ch.Executed()) != before {
+	if _, err := w.m.SetColumnKey(ctx, d.ID, "cidr", ""); err != nil || len(w.ch.Executed()) != before {
 		t.Errorf("promoting the primary key: %v, %d statements", err, len(w.ch.Executed())-before)
 	}
 
-	d, err := w.m.SetColumnKey(ctx, d.ID, "owner")
+	d, err := w.m.SetColumnKey(ctx, d.ID, "owner", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,10 +241,10 @@ func TestSecondaryKeys(t *testing.T) {
 		t.Error("promotion not stored")
 	}
 	before = len(w.ch.Executed())
-	if _, err := w.m.SetColumnKey(ctx, d.ID, "owner"); err != nil || len(w.ch.Executed()) != before {
+	if _, err := w.m.SetColumnKey(ctx, d.ID, "owner", ""); err != nil || len(w.ch.Executed()) != before {
 		t.Errorf("re-promoting: %v", err)
 	}
-	if _, err := w.m.SetColumnKey(ctx, d.ID, "nope"); !IsInvalidInput(err) {
+	if _, err := w.m.SetColumnKey(ctx, d.ID, "nope", ""); !IsInvalidInput(err) {
 		t.Errorf("promoting a missing column: %v", err)
 	}
 
@@ -289,7 +289,7 @@ func TestRenameTouchesNoClickHouseObject(t *testing.T) {
 func TestDeleteDictionary(t *testing.T) {
 	w := newClusterWorld(t)
 	d := mustCreate(t, w, CreateOptions{Name: "users", Columns: cols("email", "dept")})
-	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept"); err != nil {
+	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -332,7 +332,7 @@ func TestDeleteDictionary(t *testing.T) {
 func TestCaseInsensitiveKeys(t *testing.T) {
 	w := newWorld(t)
 	d := mustCreate(t, w, CreateOptions{Name: "users", Columns: cols("email", "dept")})
-	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept"); err != nil {
+	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.m.UpsertRows(ctx, d.ID, []DictionaryRow{
@@ -390,7 +390,7 @@ func TestCaseInsensitiveKeys(t *testing.T) {
 func TestCaseInsensitiveRebuildFailureRollsBack(t *testing.T) {
 	w := newWorld(t)
 	d := mustCreate(t, w, CreateOptions{Name: "users", Columns: cols("email", "dept")})
-	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept"); err != nil {
+	if _, err := w.m.SetColumnKey(ctx, d.ID, "dept", ""); err != nil {
 		t.Fatal(err)
 	}
 	secondary := chColDictName(d.ID, "dept")

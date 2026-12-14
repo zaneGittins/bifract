@@ -562,6 +562,7 @@ CREATE TABLE IF NOT EXISTS dictionaries (
     source_status JSONB,
     pattern_prefilter BOOLEAN NOT NULL DEFAULT false,
     pattern_rev BIGINT NOT NULL DEFAULT 0,
+    pattern_prefilter_keys JSONB NOT NULL DEFAULT '[]',
     created_by VARCHAR(50) REFERENCES users(username) ON DELETE SET NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -574,6 +575,7 @@ ALTER TABLE dictionaries ADD COLUMN IF NOT EXISTS source JSONB;
 ALTER TABLE dictionaries ADD COLUMN IF NOT EXISTS source_status JSONB;
 ALTER TABLE dictionaries ADD COLUMN IF NOT EXISTS pattern_prefilter BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE dictionaries ADD COLUMN IF NOT EXISTS pattern_rev BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE dictionaries ADD COLUMN IF NOT EXISTS pattern_prefilter_keys JSONB NOT NULL DEFAULT '[]';
 
 CREATE INDEX IF NOT EXISTS idx_dictionaries_fractal_id ON dictionaries(fractal_id);
 CREATE INDEX IF NOT EXISTS idx_dictionaries_name ON dictionaries(name);
@@ -929,6 +931,7 @@ CREATE TABLE IF NOT EXISTS dictionaries (
     source_status JSONB,
     pattern_prefilter BOOLEAN NOT NULL DEFAULT false,
     pattern_rev BIGINT NOT NULL DEFAULT 0,
+    pattern_prefilter_keys JSONB NOT NULL DEFAULT '[]',
     created_by VARCHAR(50) REFERENCES users(username) ON DELETE SET NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
