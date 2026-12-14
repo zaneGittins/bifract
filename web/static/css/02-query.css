@@ -124,6 +124,7 @@
 .ac-icon-value { color: var(--text-primary); }
 .ac-icon-kw { color: var(--syntax-keyword); }
 .ac-icon-binding { color: var(--syntax-binding); }
+.ac-icon-lookup { color: var(--syntax-string); }
 
 .ac-label {
     flex-shrink: 0;
