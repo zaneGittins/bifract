@@ -144,11 +144,11 @@
                     <section class="performance-view-section">
                         <div class="performance-header">
                             <div class="alerts-sub-tabs perf-sub-tabs" id="perfSubTabs">
-                                <button class="alerts-sub-tab active" data-subtab="overview" onclick="Performance.switchSubTab('overview')">Overview</button>
-                                <button class="alerts-sub-tab" data-subtab="storage" onclick="Performance.switchSubTab('storage')">Storage &amp; ingest</button>
-                                <button class="alerts-sub-tab" data-subtab="activity" onclick="Performance.switchSubTab('activity')">Activity</button>
-                                <button class="alerts-sub-tab" data-subtab="alerts" onclick="Performance.switchSubTab('alerts')">Alert engine</button>
-                                <button class="alerts-sub-tab" data-subtab="archive" onclick="Performance.switchSubTab('archive')">Archive</button>
+                                <a class="alerts-sub-tab active" data-subtab="overview" href="#">Overview</a>
+                                <a class="alerts-sub-tab" data-subtab="storage" href="#">Storage &amp; ingest</a>
+                                <a class="alerts-sub-tab" data-subtab="activity" href="#">Activity</a>
+                                <a class="alerts-sub-tab" data-subtab="alerts" href="#">Alert engine</a>
+                                <a class="alerts-sub-tab" data-subtab="archive" href="#">Archive</a>
                             </div>
                             <div class="performance-controls">
                                 <label class="perf-ctl" id="perfRangeCtl">Range
@@ -699,13 +699,13 @@
             <section class="settings-view-section page-frame">
                 <!-- Settings Sub-Tabs -->
                 <div class="alerts-sub-tabs" id="settingsSubTabs">
-                    <button class="alerts-sub-tab active" data-subtab="users" onclick="SettingsView.switchSubTab('users')">Users</button>
-                    <button class="alerts-sub-tab" data-subtab="groups" onclick="SettingsView.switchSubTab('groups')">Groups</button>
-                    <button class="alerts-sub-tab" data-subtab="apikeys" onclick="SettingsView.switchSubTab('apikeys')">API keys</button>
-                    <button class="alerts-sub-tab" data-subtab="context" onclick="SettingsView.switchSubTab('context')">Context links</button>
-                    <button class="alerts-sub-tab" data-subtab="platform" onclick="SettingsView.switchSubTab('platform')">Platform</button>
-                    <button class="alerts-sub-tab" data-subtab="security" onclick="SettingsView.switchSubTab('security')">Security</button>
-                    <button class="alerts-sub-tab alerts-sub-tab-danger" data-subtab="danger" onclick="SettingsView.switchSubTab('danger')">Danger zone</button>
+                    <a class="alerts-sub-tab active" data-subtab="users" href="#">Users</a>
+                    <a class="alerts-sub-tab" data-subtab="groups" href="#">Groups</a>
+                    <a class="alerts-sub-tab" data-subtab="apikeys" href="#">API keys</a>
+                    <a class="alerts-sub-tab" data-subtab="context" href="#">Context links</a>
+                    <a class="alerts-sub-tab" data-subtab="platform" href="#">Platform</a>
+                    <a class="alerts-sub-tab" data-subtab="security" href="#">Security</a>
+                    <a class="alerts-sub-tab alerts-sub-tab-danger" data-subtab="danger" href="#">Danger zone</a>
                 </div>
 
                 <!-- Users Sub-Tab -->
@@ -1955,8 +1955,8 @@
                  once per investigation. Two top-level tabs for that was the
                  scattering. Lives outside both panes so it survives the switch. -->
             <div id="investigationSubTabs" class="alerts-sub-tabs" style="display: none;">
-                <button class="alerts-sub-tab active" data-investigation-subtab="notebooks">Notebooks</button>
-                <button class="alerts-sub-tab" data-investigation-subtab="evidence">Evidence</button>
+                <a class="alerts-sub-tab active" data-investigation-subtab="notebooks" href="#">Notebooks</a>
+                <a class="alerts-sub-tab" data-investigation-subtab="evidence" href="#">Evidence</a>
             </div>
 
             <!-- Comments Tab Content -->
@@ -2453,12 +2453,12 @@
 
         <!-- Alerts Sub-Tabs -->
         <div class="alerts-sub-tabs" id="alertsSubTabs">
-            <button class="alerts-sub-tab active" data-subtab="manual" onclick="AlertFeeds.showManualAlerts()">Rules</button>
-            <button class="alerts-sub-tab" data-subtab="feeds" onclick="AlertFeeds.showFeedAlertsTab()">Feeds</button>
-            <button class="alerts-sub-tab" data-subtab="actions" onclick="AlertFeeds.showActionsTab()">Actions</button>
-            <button class="alerts-sub-tab" data-subtab="coverage" onclick="AlertFeeds.showCoverageTab()">Coverage</button>
-            <button class="alerts-sub-tab" data-subtab="policies" onclick="AlertFeeds.showPoliciesTab()">Policies</button>
-            <button class="alerts-sub-tab" data-subtab="changes" onclick="AlertFeeds.showChangesTab()">Changes<span id="alertChangesBadge" class="alerts-sub-badge" hidden></span></button>
+            <a class="alerts-sub-tab active" data-subtab="rules" href="#">Rules</a>
+            <a class="alerts-sub-tab" data-subtab="feeds" href="#">Feeds</a>
+            <a class="alerts-sub-tab" data-subtab="actions" href="#">Actions</a>
+            <a class="alerts-sub-tab" data-subtab="coverage" href="#">Coverage</a>
+            <a class="alerts-sub-tab" data-subtab="policies" href="#">Policies</a>
+            <a class="alerts-sub-tab" data-subtab="changes" href="#">Changes<span id="alertChangesBadge" class="alerts-sub-badge" hidden></span></a>
         </div>
 
         <!-- MITRE ATT&CK Coverage View (rendered by attackCoverage.js) -->
@@ -2864,10 +2864,10 @@
 
                     <!-- Prism Manage Sub-Tabs -->
                     <div class="alerts-sub-tabs" id="prismManageSubTabs">
-                        <button class="alerts-sub-tab active" data-subtab="overview" onclick="FractalManageTab.switchPrismSubTab('overview')">Overview</button>
-                        <button class="alerts-sub-tab" data-subtab="members" onclick="FractalManageTab.switchPrismSubTab('members')">Members</button>
-                        <button class="alerts-sub-tab" data-subtab="access" onclick="FractalManageTab.switchPrismSubTab('access')">Access</button>
-                        <button class="alerts-sub-tab alerts-sub-tab-danger tenant-admin-only" data-subtab="danger" onclick="FractalManageTab.switchPrismSubTab('danger')">Danger zone</button>
+                        <a class="alerts-sub-tab active" data-subtab="overview" href="#">Overview</a>
+                        <a class="alerts-sub-tab" data-subtab="members" href="#">Members</a>
+                        <a class="alerts-sub-tab" data-subtab="access" href="#">Access</a>
+                        <a class="alerts-sub-tab alerts-sub-tab-danger tenant-admin-only" data-subtab="danger" href="#">Danger zone</a>
                     </div>
 
                     <!-- Prism Overview Sub-Tab -->
@@ -2994,10 +2994,10 @@
 
                     <!-- Manage Sub-Tabs -->
                     <div class="alerts-sub-tabs" id="manageSubTabs">
-                        <button class="alerts-sub-tab active" data-subtab="overview" onclick="FractalManageTab.switchSubTab('overview')">Overview</button>
-                        <button class="alerts-sub-tab fractal-admin-only" data-subtab="access" onclick="FractalManageTab.switchSubTab('access')">Access</button>
-                        <button class="alerts-sub-tab fractal-admin-only" data-subtab="lifecycle" onclick="FractalManageTab.switchSubTab('lifecycle')">Lifecycle</button>
-                        <button class="alerts-sub-tab alerts-sub-tab-danger fractal-admin-only" data-subtab="danger" onclick="FractalManageTab.switchSubTab('danger')">Danger zone</button>
+                        <a class="alerts-sub-tab active" data-subtab="overview" href="#">Overview</a>
+                        <a class="alerts-sub-tab fractal-admin-only" data-subtab="access" href="#">Access</a>
+                        <a class="alerts-sub-tab fractal-admin-only" data-subtab="lifecycle" href="#">Lifecycle</a>
+                        <a class="alerts-sub-tab alerts-sub-tab-danger fractal-admin-only" data-subtab="danger" href="#">Danger zone</a>
                     </div>
 
                     <!-- Overview Sub-Tab -->
@@ -4284,6 +4284,7 @@ throttleTimeSeconds: 3600"></textarea>
     <script src="/static/panelResize.js"></script>
     <script src="/static/factChips.js"></script>
     <script src="/static/pgraphView.js"></script>
+    <script src="/static/links.js"></script>
     <script src="/static/sidebar.js"></script>
     <script src="/static/palette.js"></script>
     <script src="/static/goTo.js"></script>

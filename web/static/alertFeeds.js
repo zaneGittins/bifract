@@ -19,7 +19,6 @@ const AlertFeeds = {
     severityLevels: ['critical', 'high', 'medium', 'low', 'informational'],
 
     init() {
-        this.setupEventListeners();
         if (window.FractalContext && typeof FractalContext.subscribe === 'function') {
             FractalContext.subscribe('AlertFeeds', () => this.onFractalChange());
         }
@@ -58,11 +57,19 @@ const AlertFeeds = {
         if (visibleViewId !== 'attackCoverageView') window.AttackCoverage?.hide();
     },
 
+    switchSubTab(name) {
+        const show = {
+            rules: 'showManualAlerts', feeds: 'showFeedAlertsTab', actions: 'showActionsTab',
+            coverage: 'showCoverageTab', policies: 'showPoliciesTab', changes: 'showChangesTab',
+        }[name];
+        if (show) this[show]();
+    },
+
     showManualAlerts() {
         window.AlertChanges?.refreshBadge();
-        window.App?.pushSubPath('');
+        window.App?.pushSubPath('rules');
         this.closeDetailsPanel(true);
-        this.activateSubTab('manual', 'alertsView');
+        this.activateSubTab('rules', 'alertsView');
 
         if (window.Alerts) {
             Alerts.closeActionDrawer?.();
@@ -159,10 +166,6 @@ const AlertFeeds = {
         window.AlertChanges?.show();
     },
 
-    setupEventListeners() {
-        // Sub-tab switching is handled via onclick attributes in the HTML
-    },
-
     async show(subPath = '') {
         this.closeDetailsPanel(true);
         // Feeds and the first page are independent; overlapping them halves the
@@ -183,13 +186,6 @@ const AlertFeeds = {
         }
         if (!isVisible) {
             this.renderFeedsManagement();
-        }
-    },
-
-    // Legacy support for any remaining switchSubTab calls
-    switchSubTab(tab) {
-        if (tab === 'feed-manage') {
-            this.toggleFeedManagement();
         }
     },
 

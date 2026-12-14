@@ -161,12 +161,9 @@ const Sidebar = {
         this.refresh();
     },
 
-    // Plain left clicks route in-app; modified and middle clicks fall through to the
-    // browser, which opens the item's href in a new tab.
     _onClick(e) {
         const link = e.target.closest('a[data-nav], a[data-home]');
-        if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
+        if (!link || !Links.claim(e)) return;
         this.hideTip();
         if (!window.App) return;
         if (link.hasAttribute('data-home')) {
@@ -212,6 +209,7 @@ const Sidebar = {
         const manageLabel = isPrism ? 'Prism settings' : 'Fractal settings';
         document.getElementById('sidebarManageLabel').textContent = manageLabel;
         aside.querySelector('a[data-nav="manage"]').dataset.tip = manageLabel;
+        Links.refresh();
     },
 
     _find(key) {

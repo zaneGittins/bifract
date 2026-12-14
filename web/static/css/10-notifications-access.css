@@ -595,6 +595,8 @@
     padding: 0.6rem 0;
     font-size: 0.85rem;
     font-weight: 500;
+    line-height: normal;
+    text-decoration: none;
     cursor: pointer;
     border-bottom: 2px solid transparent;
     transition: color 0.15s, border-color 0.15s;

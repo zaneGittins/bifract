@@ -152,7 +152,7 @@ test.describe('Alert review drafts', () => {
       const open = await apiData(page, 'GET', '/alert-changes?open=true', scope);
       expect((open.data || []).some(cr => cr.id === id)).toBeFalsy();
 
-      await page.locator('#alertsSubTabs .alerts-sub-tab[data-subtab="manual"]').click();
+      await page.locator('#alertsSubTabs .alerts-sub-tab[data-subtab="rules"]').click();
       await expect(page.locator('#alertsDraftsCount')).toHaveText('1');
 
       // And it can go straight back into review.
