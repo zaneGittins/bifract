@@ -12,9 +12,11 @@
   {"in": "a=b //one // two", "want": "a=b             "},
   {"in": "// note\n* | head(5)", "want": "       \n* | head(5)"},
   {"in": "* | x := bytes / 1e6 // MB", "want": "* | x := bytes / 1e6      "},
+  {"in": "user=@u // don't\n| host=@h", "want": "user=@u         \n| host=@h"},
   {"in": "a=/a\\/\\/b/", "want": "a=/a\\/\\/b/"},
   {"in": "a=/x //y/", "want": "a=/x //y/"},
   {"in": "a=b// c", "want": "a=b// c"},
+  {"in": "a//b //c/", "want": "a//b     "},
   {"in": "url=https://x.com/a", "want": "url=https://x.com/a"},
   {"in": "path=//server/share", "want": "path=//server/share"},
   {"in": "msg=\"a\n //b\"", "want": "msg=\"a\n //b\""}

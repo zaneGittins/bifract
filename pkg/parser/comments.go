@@ -7,8 +7,8 @@ import "strings"
 // query or follows whitespace, and runs to the line end; \n, \r and \r\n all end a
 // line. A // inside a string or regex, or touching the text before it, is not one.
 // It also returns how many runes it blanked, so len(result)-blanked is the length of
-// the query without comments. Comments after a token the lexer rejects are left for
-// that error to report.
+// the query without comments. A token the lexer rejects, such as an @variable not yet
+// substituted, does not end the scan.
 func StripComments(query string) (string, int) {
 	if !strings.Contains(query, "//") {
 		return query, 0
@@ -17,7 +17,7 @@ func StripComments(query string) (string, int) {
 	l := NewLexer(query)
 	l.scanComments = true
 	for {
-		if t := l.NextToken().Type; t == TokenEOF || t == TokenError {
+		if l.NextToken().Type == TokenEOF {
 			break
 		}
 	}

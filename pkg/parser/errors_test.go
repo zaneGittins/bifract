@@ -91,6 +91,7 @@ func TestStripComments(t *testing.T) {
 		{`message="a // b"`, `message="a // b"`, 0},
 		{"// only", "       ", 7},
 		{"a=b //c é\n*", "a=b      \n*", 5},
+		{"user=@u // don't\n| host=@h", "user=@u         \n| host=@h", 8},
 	}
 	for _, c := range cases {
 		got, blanked := StripComments(c.in)
