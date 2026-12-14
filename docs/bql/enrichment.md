@@ -15,10 +15,10 @@ Adds columns from a [lookup](../features/dictionaries.md) to each row whose fiel
 | `dict` | Yes | Lookup name, as shown on the **Lookups** page |
 | `field` | Yes | Log field to look up |
 | `column` | Yes | Lookup key column to match against |
-| `include` | Yes | Lookup columns to add: `include=[col1,col2]` |
-| `require` | No | `true` drops rows with no match. Default `false`: unmatched rows are kept with empty columns. |
+| `include` | No | Lookup columns to add: `include=[col1,col2]`. Without it, `match()` is a [condition](#match-as-a-condition). |
+| `require` | No | With `include=`, `true` drops rows with no match. Default `false`: unmatched rows are kept with empty columns. |
 
-Keep only rows found in the lookup:
+Keep only rows found in the lookup, with their lookup columns:
 
 ```
 * | match(dict="threat_intel", field=src_ip, column=ip, include=[threat_score], require=true)
@@ -26,16 +26,22 @@ Keep only rows found in the lookup:
 
 Including the key column itself reports membership: it holds the field value on a hit and is empty on a miss.
 
-### Keep the rows a lookup does not hold
+### match() as a condition
 
-Written as a condition, `match()` tests whether the lookup holds a row's value and adds no columns. Negate it to keep the rest, including rows without the field:
+Without `include=`, `match()` keeps only the rows whose value the lookup holds and adds no columns:
+
+```
+match(dict="threat_intel", field=src_ip, column=ip) | groupby(src_ip)
+```
+
+It is a filter like any other, so `NOT`, `AND` and `OR` apply. `NOT` keeps the rows the lookup does not hold, including rows without the field:
 
 ```
 * | NOT match(dict="allowlist", field=src_ip, column=ip)
 * | NOT match(dict="allowlist", field=src_ip, column=ip) OR user="admin"
 ```
 
-`include=` and `require=` do not apply to the condition form.
+A condition takes no `include=` or `require=`. In a [`chain()`](chain.md) step it is that step's condition; with `include=` it adds columns the step can filter on.
 
 ### Lookup kinds
 
