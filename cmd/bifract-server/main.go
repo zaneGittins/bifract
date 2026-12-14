@@ -730,7 +730,7 @@ func main() {
 	if oidcConfig := oidc.LoadConfigFromEnv(); oidcConfig != nil {
 		log.Println("Initializing OIDC authentication...")
 		var err error
-		oidcHandler, err = oidc.NewHandler(oidcConfig, pg, authHandler.CreateSessionForUser, authHandler.LogAuthEvent, authHandler.IsSecureCookies())
+		oidcHandler, err = oidc.NewHandler(oidcConfig, pg, authHandler.StartSSOSession, authHandler.LogAuthEvent, authHandler.IsSecureCookies())
 		if err != nil {
 			log.Printf("Warning: OIDC initialization failed: %v", err)
 			log.Println("OIDC authentication will be disabled")

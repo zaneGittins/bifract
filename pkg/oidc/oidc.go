@@ -112,13 +112,13 @@ type Handler struct {
 	oauth2Config  oauth2.Config
 	verifier      *gooidc.IDTokenVerifier
 	pg            *storage.PostgresClient
-	createSess    func(username string) (string, error)
+	startSession  func(w http.ResponseWriter, username string) error
 	logAuthEvent  func(event, user, ip, detail string)
 	secureCookies bool
 }
 
 // NewHandler initializes the OIDC handler by performing provider discovery.
-func NewHandler(cfg *Config, pg *storage.PostgresClient, createSession func(string) (string, error), logEvent func(event, user, ip, detail string), secureCookies bool) (*Handler, error) {
+func NewHandler(cfg *Config, pg *storage.PostgresClient, startSession func(http.ResponseWriter, string) error, logEvent func(event, user, ip, detail string), secureCookies bool) (*Handler, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
@@ -143,7 +143,7 @@ func NewHandler(cfg *Config, pg *storage.PostgresClient, createSession func(stri
 		oauth2Config:  oauth2Config,
 		verifier:      verifier,
 		pg:            pg,
-		createSess:    createSession,
+		startSession:  startSession,
 		logAuthEvent:  logEvent,
 		secureCookies: secureCookies,
 	}
@@ -397,26 +397,13 @@ func (h *Handler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	// Update last login
 	_ = h.pg.UpdateLastLogin(ctx, user.Username)
 
-	// Create session (reuses existing session infrastructure)
-	sessionID, err := h.createSess(user.Username)
-	if err != nil {
+	if err := h.startSession(w, user.Username); err != nil {
 		log.Printf("[OIDC] Failed to create session: %v", err)
 		http.Redirect(w, r, "/login.html?error=oidc_failed", http.StatusFound)
 		return
 	}
 
 	h.logAuthEvent("oidc_login_success", user.Username, ip, "")
-
-	// Set session cookie with SameSite=Lax (required for cross-site redirect from OIDC provider)
-	http.SetCookie(w, &http.Cookie{
-		Name:     "bifract_session",
-		Value:    sessionID,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   h.secureCookies,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   86400,
-	})
 
 	http.Redirect(w, r, "/", http.StatusFound)
 }

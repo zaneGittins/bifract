@@ -642,9 +642,9 @@ func (db *authDB) permissions(q string, args []driver.Value, table, col, alias s
 	return fakedb.PGResult{Rows: out}, nil
 }
 
-// setRequireMFA loads settings with require_mfa set, through settings.Init over
-// a scripted settings table, and restores the defaults afterwards.
-func setRequireMFA(t *testing.T, on bool) {
+// loadSettings loads the given settings rows through settings.Init over a
+// scripted settings table, and restores the defaults afterwards.
+func loadSettings(t *testing.T, values map[string]string) {
 	t.Helper()
 	load := func(values map[string]string) {
 		client, pg := storagetest.Postgres()
@@ -662,11 +662,17 @@ func setRequireMFA(t *testing.T, on bool) {
 			t.Fatal(err)
 		}
 	}
-	load(map[string]string{"require_mfa": strconv.FormatBool(on)})
+	load(values)
+	t.Cleanup(func() { load(nil) })
+}
+
+// setRequireMFA loads settings with require_mfa set.
+func setRequireMFA(t *testing.T, on bool) {
+	t.Helper()
+	loadSettings(t, map[string]string{"require_mfa": strconv.FormatBool(on)})
 	if settings.Get().RequireMFA != on {
 		t.Fatalf("settings did not load require_mfa=%v", on)
 	}
-	t.Cleanup(func() { load(nil) })
 }
 
 // sessionCookie returns the session cookie a response set, or nil.

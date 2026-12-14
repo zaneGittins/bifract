@@ -373,7 +373,6 @@ func verifyPassword(storedHash, password string) error {
 
 const (
 	sessionCookieName = "bifract_session"
-	sessionDuration   = 24 * time.Hour
 	// mfaPendingDuration bounds how long a password-only session may sit
 	// waiting for a code.
 	mfaPendingDuration = 5 * time.Minute
@@ -628,17 +627,13 @@ func (h *AuthHandler) generateSessionID() (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
-func (h *AuthHandler) createSession(username string) (string, error) {
-	return h.createSessionWithMFA(username, false)
-}
-
 // createSessionWithMFA builds a session, optionally in the half-authenticated
 // state that only the MFA endpoints accept. A pending session gets a short
 // expiry so an abandoned login does not leave a usable ticket lying around.
-func (h *AuthHandler) createSessionWithMFA(username string, mfaPending bool) (string, error) {
+func (h *AuthHandler) createSessionWithMFA(username string, mfaPending bool) (string, *Session, error) {
 	sessionID, err := h.generateSessionID()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	// Get default fractal ID for the session
@@ -667,31 +662,32 @@ func (h *AuthHandler) createSessionWithMFA(username string, mfaPending bool) (st
 		}
 	}
 
-	expiry := sessionDuration
+	expiry := settings.SessionLifetime()
 	if mfaPending {
 		expiry = mfaPendingDuration
 	}
 
+	now := time.Now()
 	session := &Session{
 		Username:        username,
-		CreatedAt:       time.Now(),
-		ExpiresAt:       time.Now().Add(expiry),
+		CreatedAt:       now,
+		ExpiresAt:       now.Add(expiry),
 		SelectedFractal: selectedFractal,
 		MFAPending:      mfaPending,
 	}
 
 	// A cookie for a session that was never stored would bounce straight back to login.
 	if err := h.store.Set(sessionID, session); err != nil {
-		return "", fmt.Errorf("store session: %w", err)
+		return "", nil, fmt.Errorf("store session: %w", err)
 	}
-	return sessionID, nil
+	return sessionID, session, nil
 }
 
-// setNewSessionCookie starts a full session for username and hands it to the browser.
-func (h *AuthHandler) setNewSessionCookie(w http.ResponseWriter, username string) error {
-	sessionID, err := h.createSession(username)
+// startSession stores a new session for username and hands it to the browser.
+func (h *AuthHandler) startSession(w http.ResponseWriter, username string, mfaPending bool, sameSite http.SameSite) (*Session, error) {
+	sessionID, session, err := h.createSessionWithMFA(username, mfaPending)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -699,15 +695,23 @@ func (h *AuthHandler) setNewSessionCookie(w http.ResponseWriter, username string
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   h.secureCookies,
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(sessionDuration.Seconds()),
+		SameSite: sameSite,
+		MaxAge:   int(session.ExpiresAt.Sub(session.CreatedAt).Seconds()),
 	})
-	return nil
+	return session, nil
 }
 
-// CreateSessionForUser creates a session for the given username (exported for OIDC handler).
-func (h *AuthHandler) CreateSessionForUser(username string) (string, error) {
-	return h.createSession(username)
+// setNewSessionCookie starts a full session for username and hands it to the browser.
+func (h *AuthHandler) setNewSessionCookie(w http.ResponseWriter, username string) error {
+	_, err := h.startSession(w, username, false, http.SameSiteStrictMode)
+	return err
+}
+
+// StartSSOSession starts a full session after an SSO sign in. Its cookie is
+// SameSite=Lax, the strictest mode that survives the IdP's cross-site redirect.
+func (h *AuthHandler) StartSSOSession(w http.ResponseWriter, username string) error {
+	_, err := h.startSession(w, username, false, http.SameSiteLaxMode)
+	return err
 }
 
 // IsSecureCookies returns whether secure cookie mode is enabled.
@@ -870,27 +874,11 @@ func (h *AuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	sessionID, err := h.createSessionWithMFA(user.Username, mfaPending)
+	_, err = h.startSession(w, user.Username, mfaPending, http.SameSiteStrictMode)
 	if err != nil {
 		api.WriteError(w, http.StatusInternalServerError, "Failed to create session")
 		return
 	}
-
-	cookieMaxAge := int(sessionDuration.Seconds())
-	if mfaPending {
-		cookieMaxAge = int(mfaPendingDuration.Seconds())
-	}
-
-	// Set session cookie
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    sessionID,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   h.secureCookies,
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   cookieMaxAge,
-	})
 
 	w.Header().Set("Content-Type", "application/json")
 	resp := Response{
