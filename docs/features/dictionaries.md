@@ -50,7 +50,7 @@ A Patterns list is screened with one Hyperscan pass over all its expressions, wh
 On a Patterns list, any column can be matched as regular expressions, the same way as the key column: the first row whose expression in that column matches answers. Click the column's **key** badge and pick **Match as regular expressions**, or **Match exact values** to switch back. For example, with a `cmd_pattern` column made a regex key:
 
 ```
-* | match(dict="rmm", field=command_line, column=cmd_pattern, include=[tool])
+* | match(dict="rmm", field=commandline, column=cmd_pattern, include=[tool])
 ```
 
 - A column holding a value that is not a valid expression cannot switch; the error lists the values to fix.

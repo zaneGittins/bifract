@@ -170,9 +170,9 @@ func TestPatternLookupRegexKey(t *testing.T) {
 		}
 	}
 	logs := []map[string]any{
-		{"image": `C:\tools\AnyDesk.exe`, "command_line": `AnyDesk.exe --silent --install`},
-		{"image": `C:\Windows\powershell.exe`, "command_line": `powershell -nop -enc ZQBjAGgAbwA=`},
-		{"image": `C:\Windows\cmd.exe`, "command_line": `cmd /c whoami`},
+		{"image": `C:\tools\AnyDesk.exe`, "commandline": `AnyDesk.exe --silent --install`},
+		{"image": `C:\Windows\powershell.exe`, "commandline": `powershell -nop -enc ZQBjAGgAbwA=`},
+		{"image": `C:\Windows\cmd.exe`, "commandline": `cmd /c whoami`},
 	}
 	for i := range logs {
 		logs[i]["timestamp"] = end.Add(-time.Duration(i+1) * time.Minute).Format(time.RFC3339Nano)
@@ -257,7 +257,7 @@ func TestPatternLookupRegexKey(t *testing.T) {
 		return got, res.SQL
 	}
 
-	byCmd := `* | match(dict="rmm_cmd", field=command_line, column=cmd, include=[tool, path], require=true) | table(image, tool, path)`
+	byCmd := `* | match(dict="rmm_cmd", field=commandline, column=cmd, include=[tool, path], require=true) | table(image, tool, path)`
 	want := map[string]string{`C:\tools\AnyDesk.exe`: "AnyDesk", `C:\Windows\powershell.exe`: "PowerShell"}
 	var got map[string]string
 	Eventually(t, "the regex key to be screened", 60*time.Second, func() bool {
@@ -268,7 +268,7 @@ func TestPatternLookupRegexKey(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("regex key matched %v, want %v", got, want)
 	}
-	if got, _ := run(`* | NOT match(dict="rmm_cmd", field=command_line, column=cmd) | table(image)`); len(got) != 1 {
+	if got, _ := run(`* | NOT match(dict="rmm_cmd", field=commandline, column=cmd) | table(image)`); len(got) != 1 {
 		t.Errorf("rows the regex key does not hold: %v", got)
 	}
 	if got, _ := run(`* | match(dict="rmm_cmd", field=image, column=path, include=[tool], require=true) | table(image, tool)`); !reflect.DeepEqual(got, want) {
