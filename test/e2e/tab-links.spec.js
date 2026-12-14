@@ -1,8 +1,8 @@
-// Sub-tabs are real links, like the sidebar: the browser can open any of them in
-// a new tab at the right page, while a plain click stays in place.
+// Sub-tabs and list rows are real links, like the sidebar: the browser can open
+// any of them in a new tab at the right page, while a plain click stays in place.
 //
-// They used to be buttons, so "Open link in new tab" and ctrl-click did nothing
-// useful.
+// They used to be buttons and href="#" anchors, so "Open link in new tab" and
+// ctrl-click landed on the app root instead of the page the user pointed at.
 const { test, expect } = require('@playwright/test');
 const { login, listFractals } = require('./fixtures');
 
@@ -109,6 +109,77 @@ test.describe('sub-tab links', () => {
       await expect(subTab(page, 'alertsSubTabs', 'feeds')).toHaveAttribute('href', `#p/${prism.id}/alerts/feeds`);
     } finally {
       await page.request.delete(`/api/v1/prisms/${prism.id}`);
+    }
+  });
+});
+
+test.describe('list row links', () => {
+  const scope = fractal => ({ 'X-Bifract-Scope': `fractal:${fractal.id}` });
+
+  test('a dashboard row links to the dashboard and opens it in a new tab', async ({ page, context }) => {
+    await login(page);
+    const [fractal] = await listFractals(page);
+    const name = `e2e tab links ${Date.now()}`;
+    const made = await (await page.request.post('/api/v1/dashboards', {
+      headers: scope(fractal), data: { name, time_range_type: 'last24h' },
+    })).json();
+    expect(made.success, `dashboard create failed: ${JSON.stringify(made)}`).toBeTruthy();
+    const id = made.data.id;
+    try {
+      // The list is newest first, so the new dashboard is on the first page.
+      await page.goto(`/#f/${fractal.id}/dashboards`);
+      const link = page.locator(`#dashboardsTableBody .dash-link[data-id="${id}"]`);
+      await expect(link).toHaveAttribute('href', `#f/${fractal.id}/dashboards/${id}`, { timeout: 15000 });
+
+      const [popup] = await Promise.all([context.waitForEvent('page'), link.click({ modifiers: [modifier] })]);
+      await expect(popup).toHaveURL(new RegExp(`#f/${fractal.id}/dashboards/${id}`));
+      await expect(popup.locator('#dashboardTitle')).toHaveText(name, { timeout: 15000 });
+
+      await link.click();
+      await expect(page).toHaveURL(new RegExp(`#f/${fractal.id}/dashboards/${id}`));
+      await expect(page.locator('#dashboardTitle')).toHaveText(name, { timeout: 15000 });
+    } finally {
+      await page.request.delete(`/api/v1/dashboards/${id}`, { headers: scope(fractal) });
+    }
+  });
+
+  test('a lookup row links to the lookup and the link deep-loads it', async ({ page, context }) => {
+    await login(page);
+    const [fractal] = await listFractals(page);
+    const name = `e2e_tab_links_${Date.now()}`;
+    const made = await (await page.request.post('/api/v1/dictionaries', {
+      headers: scope(fractal), data: { name, columns: [{ name: 'k' }] },
+    })).json();
+    expect(made.success, `lookup create failed: ${JSON.stringify(made)}`).toBeTruthy();
+    const id = made.data.id;
+    try {
+      await page.goto(`/#f/${fractal.id}/dictionaries`);
+      await page.locator('#dictSearchInput').fill(name);
+      const link = page.locator(`#dictsTableBody .dict-link[data-id="${id}"]`);
+      await expect(link).toHaveAttribute('href', `#f/${fractal.id}/dictionaries/${id}`, { timeout: 15000 });
+
+      const fresh = await context.newPage();
+      await fresh.goto(`/#f/${fractal.id}/dictionaries/${id}`);
+      await expect(fresh.locator('#dictDetailName')).toHaveText(name, { timeout: 15000 });
+    } finally {
+      await page.request.delete(`/api/v1/dictionaries/${id}`, { headers: scope(fractal) });
+    }
+  });
+
+  test('a notebook row links to the notebook', async ({ page }) => {
+    await login(page);
+    const [fractal] = await listFractals(page);
+    const made = await (await page.request.post('/api/v1/notebooks', {
+      headers: scope(fractal), data: { name: `e2e-tab-links-${Date.now()}`, time_range_type: '24h' },
+    })).json();
+    expect(made.success, `notebook create failed: ${JSON.stringify(made)}`).toBeTruthy();
+    const id = made.data.id;
+    try {
+      await page.goto(`/#f/${fractal.id}/notebooks`);
+      await expect(page.locator(`#notebooksTableBody .nb-link[data-id="${id}"]`))
+        .toHaveAttribute('href', `#f/${fractal.id}/notebooks/${id}`, { timeout: 15000 });
+    } finally {
+      await page.request.delete(`/api/v1/notebooks/${id}`, { headers: scope(fractal) });
     }
   });
 });

@@ -212,7 +212,7 @@ const Dashboards = {
 
         tbody.innerHTML = dashboards.map(d => `
             <tr>
-                <td><a href="#" class="dash-link" data-id="${d.id}">${Utils.escapeHtml(d.name)}</a></td>
+                <td><a href="${Utils.escapeAttr(Links.href('fractal', 'dashboards', d.id))}" class="dash-link" data-id="${Utils.escapeAttr(d.id)}">${Utils.escapeHtml(d.name)}</a></td>
                 <td>${Utils.escapeHtml(d.description || '')}</td>
                 <td>${Utils.escapeHtml(this.rangeLabel(d.time_range_type === 'custom' ? { type: 'custom', start: d.time_range_start, end: d.time_range_end } : { type: d.time_range_type }))}</td>
                 <td>${this.formatDate(d.created_at)}</td>
@@ -231,8 +231,7 @@ const Dashboards = {
 
         tbody.querySelectorAll('.dash-link').forEach(a => {
             a.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.openDashboard(a.dataset.id);
+                if (Links.claim(e)) this.openDashboard(a.dataset.id);
             });
         });
     },

@@ -141,7 +141,7 @@ const Dictionaries = {
 
         tbody.innerHTML = dicts.map(d => `
 <tr class="dict-list-row">
-    <td><a href="#" class="dict-link" data-id="${d.id}">${this.esc(d.name)}</a>${d.source ? '<span class="dict-src-tag" title="Fetched from a URL">URL</span>' : ''}</td>
+    <td><a href="${Utils.escapeAttr(Links.href('fractal', 'dictionaries', d.id))}" class="dict-link" data-id="${Utils.escapeAttr(d.id)}">${this.esc(d.name)}</a>${d.source ? '<span class="dict-src-tag" title="Fetched from a URL">URL</span>' : ''}</td>
     <td class="dict-col-desc" title="${this.esc(d.description || '')}">${this.esc(d.description || '')}</td>
     <td class="dict-col-meta" title="${this.esc(this.KINDS[this.kindOf(d)].hint)}">${this.esc(this.KINDS[this.kindOf(d)].label)}</td>
     <td class="dict-col-meta${d.is_global ? ' dict-col-scope-global' : ''}">${this.esc(this.scopeLabel(d))}</td>
@@ -152,7 +152,7 @@ const Dictionaries = {
 </tr>`).join('');
 
         tbody.querySelectorAll('.dict-link').forEach(a => {
-            a.addEventListener('click', (e) => { e.preventDefault(); this.openDictionary(a.dataset.id); });
+            a.addEventListener('click', (e) => { if (Links.claim(e)) this.openDictionary(a.dataset.id); });
         });
         tbody.querySelectorAll('[data-action="delete"]').forEach(btn => {
             btn.addEventListener('click', () => this.deleteDictionaryById(btn.dataset.id));
