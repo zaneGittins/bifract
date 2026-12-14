@@ -44,6 +44,7 @@ const App = {
         // login page, so the destination is picked up from sessionStorage.
         if (this.resumePendingLink()) return;
 
+        if (window.Links) Links.init();
         if (window.Sidebar) Sidebar.init();
         if (window.Palette) {
             Palette.init();
@@ -271,8 +272,13 @@ const App = {
     // Fractal-view tabs: f/{id}/{tab}/{subPath} or p/{id}/{tab}/{subPath}
     // Main-view tabs: {tab}/{subPath}
     _buildHash(tab, subPath = '') {
+        return this.hashFor(this.currentViewLevel, tab, subPath);
+    },
+
+    // The hash for a page at either level, in the current fractal/prism scope.
+    hashFor(level, tab, subPath = '') {
         let base;
-        if (this.currentViewLevel === 'fractal' && window.FractalContext?.currentFractal) {
+        if (level === 'fractal' && window.FractalContext?.currentFractal) {
             const prefix = window.FractalContext.isPrism() ? 'p' : 'f';
             base = `${prefix}/${window.FractalContext.currentFractal.id}/${tab}`;
         } else {
@@ -407,10 +413,6 @@ const App = {
     },
 
     setupEventListeners() {
-        document.querySelectorAll('[data-investigation-subtab]').forEach(btn => {
-            btn.addEventListener('click', () => this.showFractalViewTab('notebooks', btn.dataset.investigationSubtab === 'evidence' ? 'evidence' : ''));
-        });
-
         // Query input
         const queryInput = document.getElementById('queryInput');
         const executeBtn = document.getElementById('executeBtn');
@@ -870,8 +872,8 @@ const App = {
     // Views sized to the viewport with internal scrolling; the rest scroll the page.
     _fillViews: new Set(['search', 'recall', 'chat', 'library', 'exchange', 'fractalListing', 'api']),
 
-    // Alerts sub-tabs with their own route; the Rules list is the default.
-    _alertsSubTabs: ['feeds', 'actions', 'coverage', 'policies', 'changes'],
+    // Alerts sub-tab routes; a bare alerts route reopens the one last shown.
+    _alertsSubTabs: ['rules', 'feeds', 'actions', 'coverage', 'policies', 'changes'],
 
     // Tabs that only exist for fractals, not prisms.
     _fractalOnlyTabs: new Set(['models', 'ingest', 'recall']),
@@ -1138,8 +1140,9 @@ const App = {
                     else if (sub === 'changes') AlertFeeds.showChangesTab();
                     else if (sub === 'feeds') AlertFeeds.showFeedAlertsTab();
                     else {
-                        AlertFeeds.activateSubTab('manual', 'alertsView');
-                        Alerts.show(subPath && subPath !== 'manual' ? subPath : '');
+                        AlertFeeds.activateSubTab('rules', 'alertsView');
+                        // 'manual' is the Rules segment's old name.
+                        Alerts.show(sub || subPath === 'manual' ? '' : subPath);
                     }
                 }
                 break;

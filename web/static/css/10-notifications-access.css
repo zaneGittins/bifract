@@ -593,8 +593,11 @@
     border: none;
     color: var(--text-secondary);
     padding: 0.6rem 0;
+    /* The system UI font these tabs had as buttons. */
+    font: caption;
     font-size: 0.85rem;
     font-weight: 500;
+    text-decoration: none;
     cursor: pointer;
     border-bottom: 2px solid transparent;
     transition: color 0.15s, border-color 0.15s;

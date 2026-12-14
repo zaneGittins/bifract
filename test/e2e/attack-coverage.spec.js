@@ -187,7 +187,7 @@ test.describe('ATT&CK coverage', () => {
   test('switching sub-tabs leaves no coverage view behind', async ({ page }) => {
     await openCoverage(page);
 
-    await page.locator('.alerts-sub-tab[data-subtab="manual"]').click();
+    await page.locator('.alerts-sub-tab[data-subtab="rules"]').click();
     await expect(page.locator('#attackCoverageView')).toBeHidden();
     await expect(page.locator('#alertsView')).toBeVisible();
 

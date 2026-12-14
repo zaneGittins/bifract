@@ -132,7 +132,7 @@ test('alerts sub-views start on the tab bar edge', async ({ page }) => {
   await login(page);
   await openFractal(page, 'alerts');
   const bar = await page.locator('#alertsSubTabs').boundingBox();
-  for (const [tab, content] of [['manual', '#alertsList'], ['feeds', '#feedAlertsList'], ['actions', '#unifiedActionsList']]) {
+  for (const [tab, content] of [['rules', '#alertsList'], ['feeds', '#feedAlertsList'], ['actions', '#unifiedActionsList']]) {
     await page.locator(`#alertsSubTabs .alerts-sub-tab[data-subtab="${tab}"]`).click();
     const box = await page.locator(content).boundingBox();
     expect(box, `${tab} content did not render`).toBeTruthy();

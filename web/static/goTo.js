@@ -2,17 +2,6 @@
 // current scope.
 
 const GoTo = {
-    // Sub-tabs reachable as "Page > Sub-tab", read from their own markup so labels
-    // and role gating stay in one place.
-    SUBTABS: [
-        { parent: 'alerts', level: 'fractal', selector: '#alertsSubTabs .alerts-sub-tab', route: b => b.dataset.subtab },
-        { parent: 'notebooks', level: 'fractal', selector: '[data-investigation-subtab="evidence"]', route: () => 'evidence' },
-        { parent: 'manage', level: 'fractal', selector: '#manageSubTabs .alerts-sub-tab', prism: false, route: b => b.dataset.subtab },
-        { parent: 'manage', level: 'fractal', selector: '#prismManageSubTabs .alerts-sub-tab', prism: true, route: b => b.dataset.subtab },
-        { parent: 'performance', level: 'main', selector: '#perfSubTabs .alerts-sub-tab', route: b => b.dataset.subtab },
-        { parent: 'settings', level: 'main', selector: '#settingsSubTabs .alerts-sub-tab', route: b => b.dataset.subtab },
-    ],
-
     // Objects in the current scope. Searched sources are queried per keystroke so
     // large scopes stay complete; listed ones are small and filtered locally.
     OBJECTS: [
@@ -45,14 +34,17 @@ const GoTo = {
         });
         const parents = new Map(out.map(p => [`${p.level}:${p.tab}`, p.label]));
         const isPrism = !!(window.FractalContext && FractalContext.isPrism());
-        for (const s of this.SUBTABS) {
+        // Sub-tabs as "Page > Sub-tab", read from their own markup so labels and
+        // role gating stay in one place. A sub-tab with no route is the page itself.
+        for (const s of Links.BARS) {
             const parent = parents.get(`${s.level}:${s.parent}`);
             if (!parent || (s.prism !== undefined && s.prism !== isPrism)) continue;
             document.querySelectorAll(s.selector).forEach(b => {
-                if (b.classList.contains('rbac-hidden') || b.hidden) return;
+                const sub = Links.route(s, b);
+                if (!sub || b.classList.contains('rbac-hidden') || b.hidden) return;
                 // Own text only: some sub-tabs carry a count badge.
                 const text = [...b.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
-                out.push({ label: `${parent} > ${text}`, kind: 'Page', level: s.level, tab: s.parent, sub: s.route(b), isSub: true });
+                out.push({ label: `${parent} > ${text}`, kind: 'Page', level: s.level, tab: s.parent, sub, isSub: true });
             });
         }
         return out.map(p => ({ ...p, key: `${p.level}:${p.tab}:${p.sub}` }));

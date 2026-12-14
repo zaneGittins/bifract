@@ -295,7 +295,7 @@ const Notebooks = {
         tbody.innerHTML = notebooks.map(notebook => `
             <tr>
                 <td>
-                    <a href="javascript:void(0)" onclick="Notebooks.openNotebook('${notebook.id}')" style="color: var(--accent-primary); text-decoration: none;">
+                    <a href="${Utils.escapeAttr(Links.href('fractal', 'notebooks', notebook.id))}" class="nb-link" data-id="${Utils.escapeAttr(notebook.id)}" style="color: var(--accent-primary); text-decoration: none;">
                         ${Utils.escapeHtml(notebook.name)}
                     </a>
                     ${notebook.locked_at ? `<span class="nb-row-lock" title="Locked by ${Utils.escapeAttr(notebook.locked_by || 'another user')}">${this.lockIconSvg(false)}</span>` : ''}
@@ -318,6 +318,9 @@ const Notebooks = {
                 </td>
             </tr>
         `).join('');
+        tbody.querySelectorAll('.nb-link').forEach(a => {
+            a.addEventListener('click', (e) => { if (Links.claim(e)) this.openNotebook(a.dataset.id); });
+        });
     },
 
     /**

@@ -8,7 +8,7 @@ const { login, openFractal } = require('./fixtures');
 const { expectNoPageTitle } = require('./layout');
 
 const TABS = [
-  { tab: 'manual', name: 'Rules', view: '#alertsView' },
+  { tab: 'rules', name: 'Rules', view: '#alertsView' },
   { tab: 'feeds', name: 'Feeds', view: '#feedAlertsView' },
   { tab: 'actions', name: 'Actions', view: '#actionsManageView' },
   { tab: 'coverage', name: 'Coverage', view: '#attackCoverageView' },
@@ -71,7 +71,7 @@ test.describe('Alerts layout', () => {
   test('primary actions sit flush right on the toolbar row', async ({ page }) => {
     await openAlerts(page);
     const bar = await page.locator('#alertsSubTabs').boundingBox();
-    for (const t of TABS.filter(x => ['manual', 'feeds', 'actions', 'policies'].includes(x.tab))) {
+    for (const t of TABS.filter(x => ['rules', 'feeds', 'actions', 'policies'].includes(x.tab))) {
       const view = await openTab(page, t);
       const btn = view.locator('.admin-toolbar:visible .btn-primary:visible').last();
       await expect(btn, `${t.name} has no primary action on its toolbar`).toBeVisible();
