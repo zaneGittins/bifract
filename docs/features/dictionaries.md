@@ -35,7 +35,7 @@ Open the lookup to edit it like a spreadsheet.
 
 Other controls:
 
-- Click a column's key toggle to make it an extra lookup key. `match(column=...)` only accepts key columns. On a Networks or Patterns list, extra keys match exact values.
+- Click a column's key toggle to make it an extra lookup key. `match(column=...)` only accepts key columns. On a Networks list, extra keys match exact values. On a Patterns list, pick exact values or [regular expressions](#regex-keys).
 - **Ignore case** (Values lists only) matches keys whatever their casing.
 - **Global** toggles visibility across all fractals and prisms.
 - **Reload** forces ClickHouse to refresh its copy now. Row edits already do this.
@@ -44,6 +44,19 @@ Other controls:
 On a Patterns list, put specific expressions above general ones: the first match answers.
 
 A Patterns list is screened with one Hyperscan pass over all its expressions, which keeps large lists fast. Hyperscan refuses a few expressions that are otherwise valid, such as `(?U)` or very large repeats like `a{1000}`. A list holding one still matches correctly, but its lookups lose the speed-up.
+
+### Regex keys
+
+On a Patterns list, any column can be matched as regular expressions, the same way as the key column: the first row whose expression in that column matches answers. Click the column's **key** badge and pick **Match as regular expressions**, or **Match exact values** to switch back. For example, with a `cmd_pattern` column made a regex key:
+
+```
+* | match(dict="rmm", field=command_line, column=cmd_pattern, include=[tool])
+```
+
+- A column holding a value that is not a valid expression cannot switch; the error lists the values to fix.
+- Rows that leave the column empty are skipped by lookups on it.
+- Row edits and imports are checked against every regex key. A [URL refresh](#fill-a-lookup-from-a-url) skips a row with an invalid value and counts it as skipped.
+- Each regex key has its own Hyperscan screen, as above.
 
 ## Use a lookup in a query
 
