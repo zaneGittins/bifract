@@ -383,7 +383,6 @@ func TestGetLogFieldsByID(t *testing.T) {
 		Cols: []fakedb.Col{{Column: "log_id", Type: "String"}, {Column: "fractal_id", Type: "String"}, {Column: "fields", Type: "String"}, {Column: "normalizer", Type: "String"}, {Column: "ingest_timestamp", Type: "DateTime64(3, 'UTC')"}},
 		Rows: [][]any{{"L1", "F1", `{"a":"b"}`, "sysmon@2", ingest}},
 	})
-	f.On("FROM logs_raw", fakedb.Strs("raw_log", "<raw>"))
 
 	ts := time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC)
 	got, err := c.GetLogFieldsByID(context.Background(), "L1", ts, "F1")
@@ -394,14 +393,18 @@ func TestGetLogFieldsByID(t *testing.T) {
 	if fields["a"] != "b" || fields["_normalizer"] != "sysmon@2" {
 		t.Errorf("fields = %v, want parsed fields plus the normalizer stamp", fields)
 	}
-	if got["raw_log"] != "<raw>" || got["ingest_timestamp"] != "2026-03-04 05:06:07.008" {
+	if got["ingest_timestamp"] != "2026-03-04 05:06:07.008" {
 		t.Errorf("entry = %v", got)
 	}
+	if _, ok := got["raw_log"]; ok {
+		t.Error("the fields lookup must not carry raw_log: it is fetched only on demand")
+	}
 	for _, q := range f.Queried() {
-		if strings.Contains(q, "PREWHERE") || strings.Contains(q, "logs_raw") {
-			if !strings.Contains(q, "AND fractal_id = ? LIMIT 1") {
-				t.Errorf("query %q must carry the fractal scope", q)
-			}
+		if strings.Contains(q, "logs_raw") {
+			t.Errorf("query %q: the fields lookup must not read logs_raw", q)
+		}
+		if strings.Contains(q, "PREWHERE") && !strings.Contains(q, "AND fractal_id = ? LIMIT 1") {
+			t.Errorf("query %q must carry the fractal scope", q)
 		}
 	}
 
@@ -413,24 +416,55 @@ func TestGetLogFieldsByID(t *testing.T) {
 	}
 }
 
-// The raw tab is best-effort: a missing or unreadable logs_raw row yields "" and
-// never fails the detail lookup.
-func TestGetLogFieldsByIDRawLogIsBestEffort(t *testing.T) {
+func TestGetLogFieldsByIDUnnormalized(t *testing.T) {
 	c, f := newFakeClient()
 	f.On("FROM logs PREWHERE", fakedb.CHResult{
 		Cols: []fakedb.Col{{Column: "log_id", Type: "String"}, {Column: "fractal_id", Type: "String"}, {Column: "fields", Type: "String"}, {Column: "normalizer", Type: "String"}, {Column: "ingest_timestamp", Type: "DateTime64(3, 'UTC')"}},
 		Rows: [][]any{{"L1", "", `{}`, "", time.Unix(0, 0)}},
 	})
-	f.On("FROM logs_raw", fakedb.CHResult{Err: errors.New("TTL'd away")})
 	got, err := c.GetLogFieldsByID(context.Background(), "L1", time.Unix(1, 0), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["raw_log"] != "" {
-		t.Errorf("raw_log = %v, want empty", got["raw_log"])
-	}
 	if _, ok := got["fields"].(map[string]interface{})["_normalizer"]; ok {
 		t.Error("an unnormalized log must not carry a _normalizer field")
+	}
+}
+
+// The original is kept for a limited window, so an absent row is a normal answer,
+// not an error; a failed read is an error so the UI can tell the two apart.
+func TestGetRawLog(t *testing.T) {
+	c, f := newFakeClient()
+	f.On("FROM logs_raw", fakedb.Strs("raw_log", "<raw>"))
+	ts := time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC)
+	got, err := c.GetRawLog(context.Background(), "L1", ts, "F1")
+	if err != nil || got != "<raw>" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	q := f.Queried()[len(f.Queried())-1]
+	if !strings.Contains(q, "AND fractal_id = ? LIMIT 1") {
+		t.Errorf("query %q must carry the fractal scope", q)
+	}
+	if _, err := c.GetRawLog(context.Background(), "L1", ts, ""); err == nil {
+		t.Error("an unscoped raw read must be refused")
+	}
+	if _, err := c.GetRawLog(context.Background(), "", ts, "F1"); err == nil {
+		t.Error("an empty log_id must be rejected")
+	}
+	if _, err := c.GetRawLog(context.Background(), "L1", time.Time{}, "F1"); err == nil {
+		t.Error("a zero timestamp must be rejected")
+	}
+
+	c, f = newFakeClient()
+	f.On("FROM logs_raw", fakedb.CHResult{})
+	if got, err := c.GetRawLog(context.Background(), "L1", ts, "F1"); err != nil || got != "" {
+		t.Errorf("aged out = %q, %v; want empty and no error", got, err)
+	}
+
+	c, f = newFakeClient()
+	f.On("FROM logs_raw", fakedb.CHResult{Err: errors.New("down")})
+	if _, err := c.GetRawLog(context.Background(), "L1", ts, "F1"); err == nil {
+		t.Error("a failed read must surface as an error")
 	}
 }
 

@@ -450,6 +450,19 @@ func buildRouter(d routerDeps) (*chi.Mux, *api.Registry) {
 				Handler:  d.queryHandler.HandleGetLogFields,
 			})
 			r.Register(api.Route{
+				Method: http.MethodGet,
+				Path:   "/logs/raw",
+				Query: []api.QueryParam{
+					{Name: "fractal_id"},
+					{Name: "log_id"},
+					{Name: "timestamp"},
+				},
+				Access:   api.AccessViewer,
+				Response: map[string]interface{}{},
+				Summary:  "Return one log's original, pre-normalization text while it is retained.",
+				Handler:  d.queryHandler.HandleGetLogRaw,
+			})
+			r.Register(api.Route{
 				Method:   http.MethodGet,
 				Path:     "/status",
 				Access:   api.AccessTenantAdmin,

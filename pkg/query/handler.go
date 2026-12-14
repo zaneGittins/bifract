@@ -2758,80 +2758,79 @@ func (h *QueryHandler) HandleGetLogByTimestamp(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// HandleGetLogFields returns the parsed fields map for a single log by log_id.
-// Used by the frontend to lazy-load field details when a log row is expanded.
-func (h *QueryHandler) HandleGetLogFields(w http.ResponseWriter, r *http.Request) {
-	logID := r.URL.Query().Get("log_id")
-	if logID == "" {
-		respondJSON(w, http.StatusBadRequest, map[string]interface{}{
-			"success": false,
-			"error":   "log_id is required",
-		})
-		return
+// logRef is one log addressed by a detail lookup, already checked against the
+// session: scopeFractalID is a fractal the caller may read.
+type logRef struct {
+	logID          string
+	ts             time.Time
+	scopeFractalID string
+	shardNum       uint64
+	accessible     []string
+	isAdmin        bool
+}
+
+// resolveLogRef validates a single-log lookup and resolves its fractal scope. It
+// writes the error response itself and reports false when the request must stop.
+func (h *QueryHandler) resolveLogRef(w http.ResponseWriter, r *http.Request, op string) (logRef, bool) {
+	fail := func(code int, msg string) (logRef, bool) {
+		respondJSON(w, code, map[string]interface{}{"success": false, "error": msg})
+		return logRef{}, false
 	}
 
-	// The exact timestamp from the search result is required: it is the leading
-	// sort key, so it pins the primary index and turns the lookup from a
-	// whole-table bloom-filter scan into a near-pinpoint read. There is a single,
-	// deterministic lookup path (no log_id-only fallback), so a missing or
-	// malformed timestamp is a client error rather than a slow-path trigger.
-	ts := parseLogTimestamp(r.URL.Query().Get("timestamp"))
-	if ts.IsZero() {
-		respondJSON(w, http.StatusBadRequest, map[string]interface{}{
-			"success": false,
-			"error":   "valid timestamp is required",
-		})
-		return
+	q := r.URL.Query()
+	ref := logRef{logID: q.Get("log_id")}
+	if ref.logID == "" {
+		return fail(http.StatusBadRequest, "log_id is required")
+	}
+
+	// The exact timestamp from the search result is the leading sort key, so it pins
+	// the primary index. There is no log_id-only fallback: a missing or malformed
+	// timestamp is a client error rather than a slow-path trigger.
+	ref.ts = parseLogTimestamp(q.Get("timestamp"))
+	if ref.ts.IsZero() {
+		return fail(http.StatusBadRequest, "valid timestamp is required")
 	}
 
 	user, _ := r.Context().Value("user").(*storage.User)
 	accessible, err := h.logScope().AccessibleFractalIDs(r.Context())
 	if err != nil {
-		log.Printf("[QueryHandler] HandleGetLogFields: failed to resolve accessible fractals: %v", err)
-		respondJSON(w, http.StatusInternalServerError, map[string]interface{}{
-			"success": false,
-			"error":   "Failed to determine scope",
-		})
-		return
+		log.Printf("[QueryHandler] %s: failed to resolve accessible fractals: %v", op, err)
+		return fail(http.StatusInternalServerError, "Failed to determine scope")
+	}
+	ref.accessible = accessible
+	ref.isAdmin = user != nil && user.IsAdmin
+	if !ref.isAdmin && len(accessible) == 0 {
+		return fail(http.StatusNotFound, "Log not found")
 	}
 
-	isAdmin := user != nil && user.IsAdmin
-	if !isAdmin && len(accessible) == 0 {
-		respondJSON(w, http.StatusNotFound, map[string]interface{}{
-			"success": false,
-			"error":   "Log not found",
-		})
-		return
-	}
-
-	// fractal_id is required: every log has one, and it is both a partition key
-	// and a mandatory pruning filter. The translator always projects it in search
-	// results, so absence means a malformed or very old client request.
-	rawFractalID := r.URL.Query().Get("fractal_id")
+	// fractal_id is both a partition key and a mandatory pruning filter; search
+	// results always project it.
+	rawFractalID := q.Get("fractal_id")
 	if rawFractalID == "" {
-		respondJSON(w, http.StatusBadRequest, map[string]interface{}{
-			"success": false,
-			"error":   "fractal_id is required",
-		})
-		return
+		return fail(http.StatusBadRequest, "fractal_id is required")
 	}
-	scopeFractalID := scopedFractalFilter(rawFractalID, accessible, isAdmin)
-	if scopeFractalID == "" {
-		respondJSON(w, http.StatusNotFound, map[string]interface{}{
-			"success": false,
-			"error":   "Log not found",
-		})
-		return
+	ref.scopeFractalID = scopedFractalFilter(rawFractalID, accessible, ref.isAdmin)
+	if ref.scopeFractalID == "" {
+		return fail(http.StatusNotFound, "Log not found")
 	}
 
-	var shardNum uint64
-	if s := r.URL.Query().Get("shard_num"); s != "" {
+	if s := q.Get("shard_num"); s != "" {
 		if n, err := strconv.ParseUint(s, 10, 64); err == nil {
-			shardNum = n
+			ref.shardNum = n
 		}
 	}
+	return ref, true
+}
 
-	logEntry, err := h.db.GetLogFieldsByIDDirect(r.Context(), logID, ts, scopeFractalID, shardNum)
+// HandleGetLogFields returns the parsed fields map for a single log by log_id.
+// Used by the frontend to lazy-load field details when a log row is expanded.
+func (h *QueryHandler) HandleGetLogFields(w http.ResponseWriter, r *http.Request) {
+	ref, ok := h.resolveLogRef(w, r, "HandleGetLogFields")
+	if !ok {
+		return
+	}
+
+	logEntry, err := h.db.GetLogFieldsByIDDirect(r.Context(), ref.logID, ref.ts, ref.scopeFractalID, ref.shardNum)
 	if err != nil {
 		log.Printf("[QueryHandler] HandleGetLogFields: failed to fetch fields: %v", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]interface{}{
@@ -2850,7 +2849,7 @@ func (h *QueryHandler) HandleGetLogFields(w http.ResponseWriter, r *http.Request
 	}
 
 	logFractalID, _ := logEntry["fractal_id"].(string)
-	if !isAdmin && !h.logScope().Allows(r.Context(), logFractalID, accessible) {
+	if !ref.isAdmin && !h.logScope().Allows(r.Context(), logFractalID, ref.accessible) {
 		respondJSON(w, http.StatusNotFound, map[string]interface{}{
 			"success": false,
 			"error":   "Log not found",
@@ -2862,11 +2861,6 @@ func (h *QueryHandler) HandleGetLogFields(w http.ResponseWriter, r *http.Request
 	if fields == nil {
 		fields = map[string]interface{}{}
 	}
-	// raw_log is the original pre-normalization text for the detail "Raw" tab. It is
-	// TTL'd, so it is empty ("") once the row ages past the retention window; the UI
-	// renders that as "unavailable". It is lazy-loaded here rather than shipped with
-	// every search result row.
-	rawLog, _ := logEntry["raw_log"].(string)
 
 	// Ingest time for the panel header. The result rows of an ordinary search carry
 	// it already; this serves the shapes that do not project it (aggregated rows, a
@@ -2876,8 +2870,31 @@ func (h *QueryHandler) HandleGetLogFields(w http.ResponseWriter, r *http.Request
 	respondJSON(w, http.StatusOK, map[string]interface{}{
 		"success":          true,
 		"fields":           fields,
-		"raw_log":          rawLog,
 		"ingest_timestamp": ingestTS,
+	})
+}
+
+// HandleGetLogRaw returns one log's pre-normalization original, for debugging
+// ingest and normalizers. It is kept for a limited window, so an empty raw_log
+// means it has aged out. The read is pinned to the session-validated fractal, so
+// it needs no row-level check afterwards.
+func (h *QueryHandler) HandleGetLogRaw(w http.ResponseWriter, r *http.Request) {
+	ref, ok := h.resolveLogRef(w, r, "HandleGetLogRaw")
+	if !ok {
+		return
+	}
+	raw, err := h.db.GetRawLog(r.Context(), ref.logID, ref.ts, ref.scopeFractalID)
+	if err != nil {
+		log.Printf("[QueryHandler] HandleGetLogRaw: %v", err)
+		respondJSON(w, http.StatusInternalServerError, map[string]interface{}{
+			"success": false,
+			"error":   "Failed to retrieve original log",
+		})
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"raw_log": raw,
 	})
 }
 

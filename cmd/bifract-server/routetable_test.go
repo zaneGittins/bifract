@@ -295,6 +295,7 @@ var routeTable = []string{
 	"POST /api/v1/logs/export/stream 8 auth body fractal_admin",
 	"GET /api/v1/logs/fields 8 auth resp viewer",
 	"GET /api/v1/logs/histogram 8 auth viewer",
+	"GET /api/v1/logs/raw 8 auth resp viewer",
 	"GET /api/v1/logs/recent 8 auth viewer",
 	"DELETE /api/v1/logs/{log_id}/comments 8 auth resp fractal_admin",
 	"GET /api/v1/logs/{log_id}/comments 8 auth resp viewer",
