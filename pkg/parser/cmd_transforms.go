@@ -1288,7 +1288,7 @@ func (h *matchHandler) Execute(cmd CommandNode, ctx *CommandContext) error {
 		return fmt.Errorf("match() requires field= parameter")
 	}
 	if len(includeColumns) == 0 {
-		return fmt.Errorf("match() requires include= parameter with at least one column")
+		return fmt.Errorf("match() include= names no columns: list at least one, or drop include= to keep only the rows the lookup holds")
 	}
 	if keyColumn == "" {
 		return fmt.Errorf("match() requires column= parameter to specify the lookup key column")
@@ -1341,9 +1341,12 @@ func (h *matchHandler) predicate(cmd CommandNode, ctx *CommandContext) (predicat
 	if err != nil {
 		return predicate{}, err
 	}
-	for _, name := range []string{"include", "require", "strict"} {
+	if b.Has("include") {
+		return predicate{}, fmt.Errorf("match() as a condition only tests whether the lookup holds the value, so include= has no effect; drop it")
+	}
+	for _, name := range []string{"require", "strict"} {
 		if b.Has(name) {
-			return predicate{}, fmt.Errorf("match() as a condition only tests whether the lookup holds the value, so %s= has no effect; drop it", name)
+			return predicate{}, fmt.Errorf("match() without include= only tests whether the lookup holds the value, so %s= has no effect; drop it", name)
 		}
 	}
 	fieldArg, _ := b.First("field")
@@ -1360,9 +1363,12 @@ func (h *matchHandler) predicate(cmd CommandNode, ctx *CommandContext) (predicat
 	return atom(lk.membership(lk.probe(matchFieldRef(fieldArg, ctx.Registry)))), nil
 }
 
-// projectsAsStep keeps a bare match() in a chain step a projection the step's own
-// conditions read, as documented, rather than a membership test.
-func (h *matchHandler) projectsAsStep() {}
+// projectsAsStep: with include= a bare match() is a projection, in a chain step
+// one the step's own conditions read; without it, it is the membership test.
+func (h *matchHandler) projectsAsStep(cmd CommandNode) bool {
+	b, err := BindCommand(cmd)
+	return err != nil || b.Has("include")
+}
 
 // lookupIPHandler handles lookupIP(field=src_ip, include=[country,city,asn,as_org])
 // Enriches logs with GeoIP and ASN data from MaxMind GeoLite2 dictionaries.
@@ -1555,7 +1561,6 @@ func init() {
 		ParamSpec{Name: "dict", Kind: ParamLiteral, Required: true},
 		ParamSpec{Name: "field", Kind: ParamField, Required: true},
 		ParamSpec{Name: "column", Kind: ParamLiteral, Required: true},
-		// The step form requires include=; the condition form takes none.
 		ParamSpec{Name: "include", Kind: ParamList},
 		namedLit("require"), namedLit("strict"),
 	}})
