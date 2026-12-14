@@ -308,18 +308,7 @@ func RunUpgrade(dir string) error {
 			printDone(fmt.Sprintf("Applied %d Postgres migration(s)", pgApplied))
 		}
 
-		// See install.go: only a bundled ClickHouse is reachable by docker exec.
-		chApplied := 0
-		if cfg.CH.Bundled() {
-			chApplied, err = RunClickHouseMigrations(docker, "default", cfg.ClickHousePassword)
-			if err != nil {
-				printWarn(fmt.Sprintf("ClickHouse migration: %v", err))
-			} else if chApplied > 0 {
-				printDone(fmt.Sprintf("Applied %d ClickHouse migration(s)", chApplied))
-			}
-		}
-
-		if pgApplied == 0 && chApplied == 0 {
+		if pgApplied == 0 {
 			printDone("No new migrations to apply")
 		}
 	} else {

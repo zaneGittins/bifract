@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	dbpkg "bifract/db"
 	"bifract/pkg/storage"
 )
 
@@ -245,14 +244,10 @@ func TestRunUpgradeRefuses(t *testing.T) {
 }
 
 // runningUpgradeRules answers an upgrade against a running bundled stack whose
-// databases are already at the latest migration.
+// Postgres is already at the latest migration.
 func runningUpgradeRules(t *testing.T, partitionKey string) []fakeRule {
 	t.Helper()
 	pg, err := LoadMigrations(postgresMigrations, "migrations/postgres")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := LoadMigrations(dbpkg.ClickHouseMigrations, dbpkg.ClickHouseMigrationsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,8 +256,22 @@ func runningUpgradeRules(t *testing.T, partitionKey string) []fakeRule {
 		runningStack,
 		{Cmd: "docker", Match: []string{"SELECT partition_key FROM system.tables"}, Stdout: []byte(partitionKey + "\n")},
 		{Cmd: "docker", Match: []string{"SELECT COALESCE(MAX(number), 0)"}, Stdout: pgOut(pg[len(pg)-1].Number)},
-		{Cmd: "docker", Match: []string{"SELECT max(number) FROM logs._bifract_migrations"}, Stdout: []byte(fmt.Sprintf("%d\n", ch[len(ch)-1].Number))},
 		{Cmd: "docker", Match: []string{storage.ModelIDsQuery}, Stdout: []byte("m1\n")},
+	}
+}
+
+// The app owns the ClickHouse schema: it migrates at startup, in order with its own
+// view state, which a migration replayed from outside cannot see.
+func TestRunUpgradeLeavesClickHouseSchemaToTheApp(t *testing.T) {
+	cfg := installedConfig(t)
+	writeComposeInstall(t, cfg, "v0.9.0", nil)
+	fake := newFakeExec(t, runningUpgradeRules(t, "toDate(ingest_timestamp)")...)
+
+	runUpgrade(t, cfg.InstallDir)
+	for _, s := range fake.sql() {
+		if strings.Contains(s, "logs._bifract_migrations") {
+			t.Errorf("CLI touched the ClickHouse migration ledger: %s", s)
+		}
 	}
 }
 
