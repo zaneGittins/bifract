@@ -39,6 +39,31 @@ func (d *DockerOps) Up() (string, error) {
 	return string(out), err
 }
 
+// StartPostgres starts only the postgres service and waits for its health check.
+func (d *DockerOps) StartPostgres() (string, error) {
+	out, err := d.compose("up", "-d", "--wait", "postgres").CombinedOutput()
+	return string(out), err
+}
+
+// ReloadCaddy applies the Caddyfile on disk to the running Caddy. A config Caddy
+// rejects is reported and the running one kept; if a graceful reload fails, the
+// container is recreated, which reads the config fresh.
+func (d *DockerOps) ReloadCaddy() error {
+	cfg := []string{"--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"}
+	if out, err := d.compose(append([]string{"exec", "-T", "caddy", "caddy", "validate"}, cfg...)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("the new Caddyfile does not validate, so Caddy keeps its running config: %w", withOutput(err, out))
+	}
+	reloadOut, reloadErr := d.compose(append(append([]string{"exec", "-T", "caddy", "caddy", "reload"}, cfg...), "--force")...).CombinedOutput()
+	if reloadErr == nil {
+		return nil
+	}
+	if out, err := d.compose("up", "-d", "--force-recreate", "caddy").CombinedOutput(); err != nil {
+		return fmt.Errorf("could not apply the new Caddyfile: reload failed (%v) and recreating Caddy failed: %w\n  Run 'docker compose up -d --force-recreate caddy' in %s",
+			withOutput(reloadErr, reloadOut), withOutput(err, out), d.Dir)
+	}
+	return nil
+}
+
 func (d *DockerOps) Down() (string, error) {
 	out, err := d.compose("down", "--remove-orphans").CombinedOutput()
 	return string(out), err
@@ -96,7 +121,19 @@ func BifractImage(tag string) string {
 // ExecSQL runs a SQL command inside a running container via docker compose exec.
 func (d *DockerOps) ExecPostgres(user, db, sql string) (string, error) {
 	out, err := d.compose("exec", "-T", "postgres", "psql", "-U", user, "-d", db, "-c", sql).CombinedOutput()
-	return string(out), err
+	return string(out), withOutput(err, out)
+}
+
+// withOutput attaches what the client printed to its exit error, since that is where
+// psql and clickhouse-client say what went wrong.
+func withOutput(err error, out []byte) error {
+	if err == nil {
+		return nil
+	}
+	if msg := strings.TrimSpace(string(out)); msg != "" {
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return err
 }
 
 // ExecPostgresTuples runs a query and returns rows only, pipe-separated and
@@ -131,10 +168,17 @@ func (d *DockerOps) ExecClickHouse(user, password, sql string) (string, error) {
 	// logs, CREATE TABLE logs_hot) that must resolve against the logs database, not
 	// the client's default. Fully-qualified bookkeeping statements are unaffected.
 	// receive_timeout is raised over the 300s client default: a large DROP ... SYNC
-	// exceeds it and the client dies while the server keeps working.
-	out, err := d.compose("exec", "-T", "clickhouse", "clickhouse-client",
-		"--user", user, "--password", password, "--database", "logs",
+	// exceeds it and the client dies while the server keeps working. The password
+	// goes by environment, since ps shows a command line to every local user.
+	cmd := d.compose("exec", "-T", "-e", "CLICKHOUSE_PASSWORD", "clickhouse", "clickhouse-client",
+		"--user", user, "--database", "logs",
 		"--receive_timeout", chClientTimeoutSec, "--send_timeout", chClientTimeoutSec,
-		"--query", sql).CombinedOutput()
-	return string(out), err
+		"--query", sql)
+	cmd.Env = append(os.Environ(), "CLICKHOUSE_PASSWORD="+password)
+	out, err := cmd.CombinedOutput()
+	msg := out
+	if password != "" {
+		msg = bytes.ReplaceAll(out, []byte(password), []byte("***"))
+	}
+	return string(out), withOutput(err, msg)
 }

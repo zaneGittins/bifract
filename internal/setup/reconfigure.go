@@ -149,39 +149,44 @@ func RunReconfigure(dir string) error {
 		return fmt.Errorf("write .env: %w", err)
 	}
 
+	caddyBefore := caddyInputs(dir)
 	caddyDir := filepath.Join(dir, "caddy")
 	os.MkdirAll(caddyDir, 0755)
 	caddyfile, err := RenderCaddyfile(cfg)
 	if err != nil {
 		return fmt.Errorf("render caddyfile: %w", err)
 	}
+	// Written in place: Caddy sees the file through a single-file bind mount, which
+	// keeps pointing at the old inode if the file is replaced by a rename.
 	if err := os.WriteFile(filepath.Join(caddyDir, "Caddyfile"), []byte(caddyfile), 0644); err != nil {
 		return fmt.Errorf("write caddyfile: %w", err)
 	}
-
-	// Generate client CA if switching to mTLS (idempotent, no-op if exists).
-	if cfg.IPAccess == IPAccessMTLSApp {
-		caDir := filepath.Join(dir, "caddy", "client-ca")
-		if err := GenerateClientCA(caDir); err != nil {
-			printWarn(fmt.Sprintf("client CA: %v", err))
-		} else {
-			printDone("Client CA ready")
-		}
+	if err := writeCaddyTLS(cfg); err != nil {
+		printWarn(err.Error())
 	}
+	caddyChanged := caddyInputs(dir) != caddyBefore
 
 	printDone("Configuration files updated")
 
-	// Recreate containers to pick up compose changes (e.g. new volume mounts for mTLS)
 	docker := &DockerOps{Dir: dir}
-	if docker.IsRunning() {
+	if !docker.IsRunning() {
+		printWarn("Containers not running, changes will apply on next start")
+	} else {
+		// Recreates services whose compose definition changed (e.g. the mTLS mount).
 		printStep("Applying configuration changes...")
 		if out, err := docker.Up(); err != nil {
-			printWarn(fmt.Sprintf("docker compose up: %s", out))
-		} else {
-			printDone("Configuration applied")
+			abandonStep()
+			fmt.Println(DimStyle.Render(out))
+			return fmt.Errorf("docker compose up: %w", err)
 		}
-	} else {
-		printWarn("Containers not running, changes will apply on next start")
+		// Caddy does not watch its config, and an unchanged service is not recreated.
+		if caddyChanged {
+			if err := docker.ReloadCaddy(); err != nil {
+				abandonStep()
+				return err
+			}
+		}
+		printDone("Configuration applied")
 	}
 
 	fmt.Println()

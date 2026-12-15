@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,6 +79,17 @@ func checksumFor(checksums []byte, name string) (string, error) {
 	return "", fmt.Errorf("%s has no entry for %s", checksumsAsset, name)
 }
 
+// errReleaseAssetMissing marks a release file that is not there (yet): GitHub
+// publishes a release before its workflow has uploaded the assets.
+var errReleaseAssetMissing = errors.New("release file not found")
+
+func statusError(url string, code int) error {
+	if code == http.StatusNotFound {
+		return fmt.Errorf("GET %s returned %d: %w", url, code, errReleaseAssetMissing)
+	}
+	return fmt.Errorf("GET %s returned %d", url, code)
+}
+
 func fetchSmall(client *http.Client, url string) ([]byte, error) {
 	resp, err := client.Get(url)
 	if err != nil {
@@ -85,7 +97,7 @@ func fetchSmall(client *http.Client, url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s returned %d", url, resp.StatusCode)
+		return nil, statusError(url, resp.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, maxReleaseMetaSize))
 }
@@ -98,7 +110,7 @@ func downloadVerified(client *http.Client, url, dest, wantHex string) (err error
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s returned %d", url, resp.StatusCode)
+		return statusError(url, resp.StatusCode)
 	}
 
 	f, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)

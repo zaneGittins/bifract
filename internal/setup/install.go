@@ -137,36 +137,16 @@ func RunInstall(opts InstallOptions) error {
 
 	// Set migration baseline
 	printStep("Setting migration baseline...")
-	if err := SetMigrationBaseline(docker, "bifract", "bifract", "default", cfg.ClickHousePassword, cfg.CH.Bundled()); err != nil {
+	if err := SetMigrationBaseline(docker, "bifract", "bifract"); err != nil {
 		printWarn("Could not set baseline (not critical)")
 	} else {
 		printDone("Migration baseline set")
 	}
 
-	// Run any migrations beyond the baseline
-	printStep("Running database migrations...")
-	pgApplied, err := RunPostgresMigrations(docker, "bifract", "bifract")
-	if err != nil {
-		printWarn(fmt.Sprintf("Postgres migration: %v", err))
-	} else if pgApplied > 0 {
-		printDone(fmt.Sprintf("Applied %d Postgres migration(s)", pgApplied))
-	}
-
-	// Only a ClickHouse this installer runs can be reached with `docker compose
-	// exec`. For an external one the app applies the schema itself at startup,
-	// which it does on every deployment anyway.
-	chApplied := 0
-	if cfg.CH.Bundled() {
-		chApplied, err = RunClickHouseMigrations(docker, "default", cfg.ClickHousePassword)
-		if err != nil {
-			printWarn(fmt.Sprintf("ClickHouse migration: %v", err))
-		} else if chApplied > 0 {
-			printDone(fmt.Sprintf("Applied %d ClickHouse migration(s)", chApplied))
-		}
-	}
-
-	if pgApplied == 0 && chApplied == 0 {
-		printDone("No additional migrations needed")
+	// Run any Postgres migrations beyond the baseline. The app applies the
+	// ClickHouse schema itself at startup.
+	if err := migratePostgres(docker); err != nil {
+		return fmt.Errorf("%w\n  Bifract is installed at %s but its database is not current", err, cfg.InstallDir)
 	}
 
 	// Generate initial client cert for mTLS

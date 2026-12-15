@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -19,13 +20,38 @@ const IngestPGRole = "bifract_ingest"
 
 // ingestPGGrants is the curated grant set (see EnsureIngestRole). SELECT-only except
 // where the ingest path writes: token usage counters, settings (spool status upsert),
-// health notifications, the monitors' system_metrics samples, and its ingest watermark.
+// health notifications (sustained ones are refreshed in place), the monitors'
+// system_metrics samples, and its ingest watermark.
 var ingestPGGrants = []string{
 	"GRANT USAGE ON SCHEMA public TO " + IngestPGRole,
 	"GRANT SELECT ON ingest_tokens, normalizers, fractals, settings, health_notifications, system_metrics TO " + IngestPGRole,
 	"GRANT INSERT ON settings, health_notifications, system_metrics TO " + IngestPGRole,
-	"GRANT UPDATE ON ingest_tokens, settings TO " + IngestPGRole,
+	"GRANT UPDATE ON ingest_tokens, settings, health_notifications TO " + IngestPGRole,
 	"GRANT SELECT, INSERT, UPDATE, DELETE ON ingest_watermarks TO " + IngestPGRole,
+}
+
+// IngestRoleCan reports whether the ingest role holds privilege on table.
+func IngestRoleCan(privilege, table string) bool {
+	for _, g := range ingestPGGrants {
+		privs, rest, ok := strings.Cut(strings.TrimPrefix(g, "GRANT "), " ON ")
+		if !ok {
+			continue
+		}
+		tables, _, _ := strings.Cut(rest, " TO ")
+		if containsField(privs, privilege) && containsField(tables, table) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsField(list, want string) bool {
+	for _, f := range strings.Split(list, ",") {
+		if strings.EqualFold(strings.TrimSpace(f), want) {
+			return true
+		}
+	}
+	return false
 }
 
 // EnsureIngestRole creates/updates the least-privilege Postgres ingest role and its

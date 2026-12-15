@@ -148,7 +148,7 @@ bifract --upgrade-k8s --dir ./bifract-k8s
 kubectl apply -k ./bifract-k8s
 ```
 
-`--upgrade-k8s` checks the new image exists, backs up the manifests to `.backups/<timestamp>/`, and re-renders them with the new version. Secrets, size profile and settings are kept; PVCs and data are not touched. Add `--size <profile>` to change the size profile in the same step.
+`--upgrade-k8s` first updates the `bifract` CLI itself, as `--upgrade` does: see [Upgrade](installation.md#upgrade) for what to do if that fails, and for updating a CLI older than v0.1.0. It then checks the new image exists, backs up the manifests to `.backups/<timestamp>/`, and re-renders them with the new version. Secrets, size profile and settings are kept; PVCs and data are not touched. Add `--size <profile>` to change the size profile in the same step.
 
 !!! warning "ClickHouse cannot be downgraded"
     When a release moves to a newer ClickHouse, the operator restarts ClickHouse and Keeper on the new image. Do not apply manifests from `.backups/` that predate that release: an older ClickHouse cannot read data the newer one wrote. See [Rolling back after a ClickHouse upgrade](../administration/backup-restore.md#rolling-back-after-a-clickhouse-upgrade).

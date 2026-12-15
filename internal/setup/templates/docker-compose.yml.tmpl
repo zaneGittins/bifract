@@ -65,7 +65,7 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --host \"$$(hostname -i)\" --user default --password \"${CLICKHOUSE_PASSWORD}\" --query 'SELECT 1'"]
+      test: ["CMD-SHELL", "clickhouse-client --host \"$$(hostname -i)\" --user default --query 'SELECT 1'"]
       interval: 10s
       timeout: 5s
       retries: 5

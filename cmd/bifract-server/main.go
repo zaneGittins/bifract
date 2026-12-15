@@ -149,6 +149,7 @@ func main() {
 	log.Println("PostgreSQL schema ready")
 
 	notifWriter := notifications.New(pg)
+	notifWriter.StartCleanup()
 	notificationHandler := notifications.NewHandler(pg)
 	log.Println("Health notification writer initialized")
 

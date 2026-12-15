@@ -125,7 +125,7 @@ func clickHouseNeedsReset(docker *DockerOps, chPassword string) (bool, error) {
 	out, err := docker.ExecClickHouse("default", chPassword,
 		"SELECT partition_key FROM system.tables WHERE database = 'logs' AND name = 'logs'")
 	if err != nil {
-		return false, fmt.Errorf("%w\n%s", err, out)
+		return false, err
 	}
 	key := strings.TrimSpace(out)
 	if key == "" {
@@ -181,8 +181,8 @@ func dropClickHouseLogData(env map[string]string, docker *DockerOps, extraViews,
 	target := TargetFromEnv(env)
 	if target.Bundled() {
 		for _, stmt := range stmts {
-			if out, err := docker.ExecClickHouse("default", env["CLICKHOUSE_PASSWORD"], stmt); err != nil {
-				return fmt.Errorf("clickhouse reset (%s): %w\n%s", stmt, err, out)
+			if _, err := docker.ExecClickHouse("default", env["CLICKHOUSE_PASSWORD"], stmt); err != nil {
+				return fmt.Errorf("clickhouse reset (%s): %w", stmt, err)
 			}
 		}
 		return nil
@@ -259,7 +259,7 @@ func postgresResetSQL() string {
 func resetPostgresState(docker *DockerOps, pgUser, pgDB string) error {
 	out, err := docker.ExecPostgres(pgUser, pgDB, postgresResetSQL())
 	if err != nil {
-		return fmt.Errorf("clear postgres state: %w\n%s", err, out)
+		return fmt.Errorf("clear postgres state: %w", err)
 	}
 	if strings.Contains(out, "ERROR") {
 		return fmt.Errorf("clear postgres state:\n%s", out)

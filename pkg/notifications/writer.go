@@ -21,12 +21,15 @@ type NotificationWriter struct {
 	db *sql.DB
 }
 
-// New creates a NotificationWriter and starts the background cleanup goroutine
-// that deletes notifications older than 24 hours.
+// New creates a NotificationWriter.
 func New(pg *storage.PostgresClient) *NotificationWriter {
-	w := &NotificationWriter{db: pg.DB()}
+	return &NotificationWriter{db: pg.DB()}
+}
+
+// StartCleanup deletes notifications older than 24 hours, hourly. Only the app tier
+// runs it: the ingest tier's role is not granted DELETE.
+func (w *NotificationWriter) StartCleanup() {
 	go w.cleanupLoop()
-	return w
 }
 
 // Write inserts a notification unless the same notification_type already

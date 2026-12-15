@@ -68,7 +68,16 @@ func RunUpgrade(dir string) error {
 	resetSteps(upgradeSteps)
 	fmt.Println()
 
+	docker := &DockerOps{Dir: dir}
+
+	// A failed install or migration records the version all the same, so this is
+	// also the retry for whatever Postgres migrations are still pending.
 	if currentVersion != "unknown" && CompareVersions(currentVersion, Version) >= 0 {
+		if docker.IsRunning() {
+			if err := migratePostgres(docker); err != nil {
+				return err
+			}
+		}
 		printDone("Already up to date")
 		return nil
 	}
@@ -220,6 +229,41 @@ func RunUpgrade(dir string) error {
 		cfg.S3Region = v
 	}
 
+	// Checked against the still-running old containers, before any image is pulled.
+	// An event-time logs table cannot be migrated (ClickHouse cannot alter a
+	// partition key), so the new app would refuse to start; catching it here means
+	// the operator decides now rather than after a container fails to boot.
+	if docker.IsRunning() && cfg.CH.Bundled() {
+		needsReset, err := clickHouseNeedsReset(docker, cfg.ClickHousePassword)
+		if err != nil {
+			printWarn(fmt.Sprintf("Could not check the ClickHouse schema: %v", err))
+		} else if needsReset {
+			abandonStep()
+			if !confirmDestructive("Reset now and continue the upgrade?") {
+				return fmt.Errorf("upgrade stopped: the ClickHouse schema is incompatible with this version\n" +
+					"  Run 'bifract --reset-logs' when ready, then upgrade again")
+			}
+			if err := resetBeforeUpgrade(existingEnv, docker); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Migrate before anything is rewritten: a failure then leaves the install on its
+	// old version, so rerunning --upgrade retries it.
+	if !docker.IsRunning() {
+		printStep("Starting Postgres for migrations...")
+		if out, err := docker.StartPostgres(); err != nil {
+			abandonStep()
+			fmt.Println(DimStyle.Render(out))
+			return fmt.Errorf("start postgres: %w", err)
+		}
+		printDone("Postgres started")
+	}
+	if err := migratePostgres(docker); err != nil {
+		return err
+	}
+
 	// Re-generate config files with merged values
 	printStep("Updating configuration files...")
 
@@ -247,26 +291,8 @@ func RunUpgrade(dir string) error {
 		return fmt.Errorf("write caddyfile: %w", err)
 	}
 
-	// Generate or copy TLS certificates for self-signed and custom modes.
-	certsDir := filepath.Join(caddyDir, "certs")
-	switch cfg.SSLMode {
-	case SSLSelfSigned:
-		if err := GenerateSelfSignedCert(cfg.Domain, certsDir); err != nil {
-			printWarn(fmt.Sprintf("self-signed cert: %v", err))
-		}
-	case SSLCustom:
-		if cfg.CertPath != "" && cfg.KeyPath != "" {
-			if err := copyCertsToDir(cfg.CertPath, cfg.KeyPath, certsDir); err != nil {
-				printWarn(fmt.Sprintf("copy custom certs: %v", err))
-			}
-		}
-	}
-
-	// Generate client CA if mTLS mode is enabled (idempotent, no-op if exists).
-	if cfg.IPAccess == IPAccessMTLSApp {
-		if err := GenerateClientCA(filepath.Join(caddyDir, "client-ca")); err != nil {
-			printWarn(fmt.Sprintf("client CA: %v", err))
-		}
+	if err := writeCaddyTLS(cfg); err != nil {
+		printWarn(err.Error())
 	}
 
 	for _, f := range staticInstallFiles {
@@ -276,60 +302,15 @@ func RunUpgrade(dir string) error {
 	}
 	printDone("Configuration updated")
 
-	docker := &DockerOps{Dir: dir}
-
-	// Checked against the still-running old containers, before any image is pulled.
-	// An event-time logs table cannot be migrated (ClickHouse cannot alter a
-	// partition key), so the new app would refuse to start; catching it here means
-	// the operator decides now rather than after a container fails to boot.
-	if docker.IsRunning() && cfg.CH.Bundled() {
-		needsReset, err := clickHouseNeedsReset(docker, cfg.ClickHousePassword)
-		if err != nil {
-			printWarn(fmt.Sprintf("Could not check the ClickHouse schema: %v", err))
-		} else if needsReset {
-			abandonStep()
-			if !confirmDestructive("Reset now and continue the upgrade?") {
-				return fmt.Errorf("upgrade stopped: the ClickHouse schema is incompatible with this version\n" +
-					"  Run 'bifract --reset-logs' when ready, then upgrade again")
-			}
-			if err := resetBeforeUpgrade(existingEnv, docker); err != nil {
-				return err
-			}
-		}
-	}
-
-	// Run migrations if containers are running
-	if docker.IsRunning() {
-		printStep("Running database migrations...")
-		pgApplied, err := RunPostgresMigrations(docker, "bifract", "bifract")
-		if err != nil {
-			printWarn(fmt.Sprintf("Postgres migration: %v", err))
-		} else if pgApplied > 0 {
-			printDone(fmt.Sprintf("Applied %d Postgres migration(s)", pgApplied))
-		}
-
-		// See install.go: only a bundled ClickHouse is reachable by docker exec.
-		chApplied := 0
-		if cfg.CH.Bundled() {
-			chApplied, err = RunClickHouseMigrations(docker, "default", cfg.ClickHousePassword)
-			if err != nil {
-				printWarn(fmt.Sprintf("ClickHouse migration: %v", err))
-			} else if chApplied > 0 {
-				printDone(fmt.Sprintf("Applied %d ClickHouse migration(s)", chApplied))
-			}
-		}
-
-		if pgApplied == 0 && chApplied == 0 {
-			printDone("No new migrations to apply")
-		}
-	} else {
-		printWarn("Containers not running, skipping migrations")
-	}
-
 	// Pull new images (docker streams its own progress, so no spinner)
 	printStepStream("Pulling updated images...")
 	if err := docker.Pull(cfg.ImageTag); err != nil {
-		return fmt.Errorf("docker compose pull: %w", err)
+		for _, bf := range backupFiles {
+			if rerr := copyFile(filepath.Join(backupDir, bf.name), bf.src); rerr != nil && !os.IsNotExist(rerr) {
+				printWarn(fmt.Sprintf("restore %s from %s: %v", bf.name, backupDir, rerr))
+			}
+		}
+		return fmt.Errorf("docker compose pull: %w\n  The previous configuration was restored; run 'bifract --upgrade' again to retry", err)
 	}
 	printDone("Images updated")
 
@@ -371,6 +352,23 @@ func RunUpgrade(dir string) error {
 	printDone("Upgrade complete")
 	fmt.Println()
 
+	return nil
+}
+
+// migratePostgres applies pending Postgres migrations. A failure is the caller's to
+// stop on: the app would otherwise run against a schema it does not expect.
+func migratePostgres(docker *DockerOps) error {
+	printStep("Running database migrations...")
+	n, err := RunPostgresMigrations(docker, "bifract", "bifract")
+	if err != nil {
+		abandonStep()
+		return fmt.Errorf("postgres %w\n  Fix the cause, then run 'bifract --upgrade' to retry", err)
+	}
+	if n > 0 {
+		printDone(fmt.Sprintf("Applied %d Postgres migration(s)", n))
+	} else {
+		printDone("No new migrations to apply")
+	}
 	return nil
 }
 

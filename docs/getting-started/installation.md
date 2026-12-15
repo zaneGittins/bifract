@@ -62,7 +62,24 @@ For disk, ClickHouse typically compresses structured logs 7 to 10 times, so 10 G
 sudo bifract --upgrade
 ```
 
-`--upgrade` first updates the `bifract` CLI itself if a newer release exists (skip with `--skip-self-update`), then upgrades the stack in place. The new CLI is installed only if its checksum and Sigstore signature verify.
+`--upgrade` first updates the `bifract` CLI itself if a newer release exists, then upgrades the stack in place to the CLI's version. The new CLI is installed only if its checksum and Sigstore signature verify. If the CLI cannot be updated, the upgrade stops before changing anything:
+
+| Error says | What to do |
+|---|---|
+| not writable by this user | Rerun with `sudo`, or update the CLI with the install script |
+| still being published | The release files are still uploading. Retry in a few minutes |
+| could not be verified | Retry. If it keeps failing, update the CLI with the install script |
+
+To upgrade to the CLI's current version without updating it, add `--skip-self-update`.
+
+Database migrations run before the new version is written to the install. If one fails, the upgrade stops with the database's error; fix the cause and run `sudo bifract --upgrade` again to retry.
+
+!!! note "CLI older than v0.1.0"
+    Older CLIs do not stop when their update fails: they upgrade to their own version, which can end in a misleading "Already up to date", and `--upgrade-k8s` does not update the CLI at all. Update the CLI with the install script first:
+
+    ```bash
+    curl -sfL https://docs.bifract.io/install.sh | sh
+    ```
 
 !!! warning "ClickHouse cannot be downgraded"
     An upgrade can move the bundled ClickHouse to a newer version. After it starts, do not go back to an older `docker-compose.yml`: an older ClickHouse cannot read data the newer one wrote, so those logs disappear from search. See [Rolling back after a ClickHouse upgrade](../administration/backup-restore.md#rolling-back-after-a-clickhouse-upgrade).
